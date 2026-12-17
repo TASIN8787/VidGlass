@@ -266,14 +266,33 @@ fun PlayerScreen(
         }
     }
 
-    // Orientation lock & fullscreen rotation strictly scoped to PlayerScreen
-    DisposableEffect(activity, playbackState.isOrientationLocked, playbackState.isFullscreen) {
+    // Orientation lock & fullscreen rotation strictly scoped to PlayerScreen.
+    // Vertical/portrait videos stay in portrait fullscreen instead of rotating sideways.
+    val effectiveVideoWidth = playbackState.videoWidth.takeIf { it > 0 }
+        ?: playbackState.currentVideo?.width
+        ?: 0
+    val effectiveVideoHeight = playbackState.videoHeight.takeIf { it > 0 }
+        ?: playbackState.currentVideo?.height
+        ?: 0
+    val isPortraitVideo = com.vidglass.app.playback.PlaybackResumePolicy.isPortraitVideo(
+        videoWidth = effectiveVideoWidth,
+        videoHeight = effectiveVideoHeight,
+    )
+
+    DisposableEffect(
+        activity,
+        playbackState.isOrientationLocked,
+        playbackState.isFullscreen,
+        isPortraitVideo,
+    ) {
         if (activity != null) {
-            activity.requestedOrientation = when {
-                playbackState.isOrientationLocked -> ActivityInfo.SCREEN_ORIENTATION_LOCKED
-                playbackState.isFullscreen -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-                else -> ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
-            }
+            activity.requestedOrientation =
+                com.vidglass.app.playback.PlaybackResumePolicy.resolveRequestedOrientation(
+                    isOrientationLocked = playbackState.isOrientationLocked,
+                    isFullscreen = playbackState.isFullscreen,
+                    videoWidth = effectiveVideoWidth,
+                    videoHeight = effectiveVideoHeight,
+                )
         }
         onDispose { }
     }
@@ -494,7 +513,7 @@ fun PlayerScreen(
                     subtitleSize = playbackToolsState.subtitleSize,
                     subtitleColor = playbackToolsState.subtitleColor,
                     gestureHudMessage = gestureHudMessage,
-                    isLandscape = true,
+                    isLandscape = isDeviceLandscape,
                     onRetry = onRetryPlayback,
                     onBack = onBack,
                     modifier = Modifier.fillMaxSize(),
@@ -564,7 +583,8 @@ fun PlayerScreen(
                                     isLiveStream = playbackState.isLiveStream,
                                     isScrubbing = isScrubbing,
                                     scrubPreviewState = scrubPreviewState,
-                                    isLandscape = true,
+                                    isLandscape = isDeviceLandscape,
+                                    isPortraitVideo = isPortraitVideo,
                                     onScrubChange = { pos ->
                                         isScrubbing = true
                                         scrubPositionMs = pos
@@ -706,6 +726,7 @@ fun PlayerScreen(
                         isScrubbing = isScrubbing,
                         scrubPreviewState = scrubPreviewState,
                         isLandscape = false,
+                        isPortraitVideo = isPortraitVideo,
                         onScrubChange = { pos ->
                             isScrubbing = true
                             scrubPositionMs = pos
@@ -1103,6 +1124,7 @@ private fun SeekTimelineWithPreview(
     isScrubbing: Boolean,
     scrubPreviewState: ScrubPreviewUiState,
     isLandscape: Boolean,
+    isPortraitVideo: Boolean,
     onScrubChange: (Float) -> Unit,
     onScrubFinished: () -> Unit,
 ) {
@@ -1112,8 +1134,22 @@ private fun SeekTimelineWithPreview(
     val fraction = (positionMs.toFloat() / safeDuration.toFloat()).coerceIn(0f, 1f)
     val showPreview = isScrubbing && isSeekable
     val isTimeOnly = scrubPreviewState.isTimeOnlyFallback
-    val cardWidth = if (isTimeOnly) 124.dp else if (isLandscape) 172.dp else 156.dp
-    val cardHeight = if (isTimeOnly) 42.dp else if (isLandscape) 114.dp else 104.dp
+    val previewBmp = scrubPreviewState.previewBitmap?.takeUnless { it.isRecycled }
+    val showVerticalCard = isPortraitVideo || (previewBmp != null && previewBmp.height > previewBmp.width)
+    val cardWidth = when {
+        isTimeOnly -> 124.dp
+        showVerticalCard && isLandscape -> 88.dp
+        showVerticalCard -> 98.dp
+        isLandscape -> 172.dp
+        else -> 156.dp
+    }
+    val cardHeight = when {
+        isTimeOnly -> 42.dp
+        showVerticalCard && isLandscape -> 134.dp
+        showVerticalCard -> 154.dp
+        isLandscape -> 114.dp
+        else -> 104.dp
+    }
 
     var trackWidthPx by remember { mutableFloatStateOf(0f) }
 
@@ -1194,12 +1230,16 @@ private fun SeekTimelineWithPreview(
                                     .clip(RoundedCornerShape(8.dp))
                                     .background(Color(0xFF0E1015)),
                             ) {
-                                val bmp = scrubPreviewState.previewBitmap
-                                if (bmp != null && !bmp.isRecycled) {
+                                val imageBitmap = remember(previewBmp) {
+                                    previewBmp?.takeUnless { it.isRecycled }?.let { bmp ->
+                                        runCatching { bmp.asImageBitmap() }.getOrNull()
+                                    }
+                                }
+                                if (imageBitmap != null) {
                                     Image(
-                                        bitmap = bmp.asImageBitmap(),
+                                        bitmap = imageBitmap,
                                         contentDescription = "Scrub frame preview",
-                                        contentScale = ContentScale.Crop,
+                                        contentScale = ContentScale.Fit,
                                         modifier = Modifier.fillMaxSize(),
                                     )
                                 } else if (scrubPreviewState.isFrameLoading) {

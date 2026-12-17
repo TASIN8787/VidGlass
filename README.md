@@ -13,7 +13,7 @@
   <img src="https://img.shields.io/badge/Kotlin-2.3.21-7F52FF?style=for-the-badge&logo=kotlin&logoColor=white" alt="Kotlin 2.3.21" />
   <img src="https://img.shields.io/badge/Jetpack%20Compose-Material%203-4285F4?style=for-the-badge&logo=jetpackcompose&logoColor=white" alt="Jetpack Compose" />
   <img src="https://img.shields.io/badge/Media3%20%2F%20ExoPlayer-1.11.1-F97316?style=for-the-badge" alt="Media3 1.11.1" />
-  <img src="https://img.shields.io/badge/Unit%20Tests-58%2F58%20Passing-22C55E?style=for-the-badge" alt="58/58 Unit Tests Passing" />
+  <img src="https://img.shields.io/badge/Unit%20Tests-60%2F60%20Passing-22C55E?style=for-the-badge" alt="60/60 Unit Tests Passing" />
   <img src="https://img.shields.io/badge/Android%20Lint-0%20Errors-22C55E?style=for-the-badge" alt="0 Lint Errors" />
 </p>
 
@@ -41,12 +41,12 @@
 
 ## Download & Install on Physical Android Devices
 
-Grab the latest test build from [**GitHub Releases (v1.0.0)**](https://github.com/TASIN8787/VidGlass/releases/latest):
+Grab the latest test build from [**GitHub Releases (v1.0.1)**](https://github.com/TASIN8787/VidGlass/releases/latest):
 
 | APK Artifact | Size | Ready to Install? | Best For |
 |---|---:|---|---|
-| **`VidGlass-v1.0.0-debug-test.apk`** | `26.58 MB` | **Yes (debug-signed)** | **Immediate physical Android 8.0+ device testing** (enable *Install unknown apps* and tap to install, or `adb install -r`) |
-| **`VidGlass-v1.0.0-release-unsigned.apk`** | `3.64 MB` | Unsigned (R8-minified) | Developers signing a production release with their own keystore (`apksigner`) |
+| **`VidGlass-v1.0.1-debug-test.apk`** | `26.58 MB` | **Yes (debug-signed)** | **Immediate physical Android 8.0+ device testing** (installs cleanly over `v1.0.0`; enable *Install unknown apps* and tap to install, or `adb install -r`) |
+| **`VidGlass-v1.0.1-release-unsigned.apk`** | `3.64 MB` | Unsigned (R8-minified) | Developers signing a production release with their own keystore (`apksigner`) |
 
 ---
 
@@ -80,7 +80,7 @@ All screens below were captured directly from the live VidGlass build running on
 
 - **Scoped Storage Compliant & Single-Scan Per Launch:** Requests only video permissions (`READ_MEDIA_VIDEO` + `READ_MEDIA_VISUAL_USER_SELECTED` on Android 14+, `READ_EXTERNAL_STORAGE` with `maxSdkVersion="32"` on Android 8–12) plus optional SAF **Pick Folder** — never `MANAGE_EXTERNAL_STORAGE`. Runs strictly **one automatic scan per cold app process launch**.
 - **Single Media3 Engine (`MediaSessionService`):** One `ExoPlayer` instance survives recomposition, navigation, orientation changes, and Picture-in-Picture with `±10s` skips, playback resume, non-stretching aspect modes, hardware/software decoder telemetry, and viewport touch gestures.
-- **Responsive Scrub Preview Engine:** Asynchronous Media3 `FrameExtractor` + `MediaMetadataRetriever` fallback with a 12 MB RAM + 40 MB disk LRU cache (disabled on Private Vault items) and non-starving `Channel.CONFLATED` coalescing.
+- **Responsive Scrub Preview Engine:** Hardware-downscaled `MediaMetadataRetriever.getScaledFrameAtTime` (`OPTION_CLOSEST_SYNC`, `<= 240px` `RGB_565`) with a 6 MB RAM + 32 MB disk LRU cache (disabled on Private Vault), `75 ms` decode pacing, OOM/error circuit breaker, and aspect-adaptive vertical/landscape preview cards.
 - **Real 0–400% App-Level Volume Amplifier & 5-Band EQ:** Custom Media3 `BaseAudioProcessor` (`VidGlassAudioProcessor`) applying smooth 20 ms gain ramps up to `4.0×` (`+12.04 dB`), `tanh` soft-knee clipping protection, 5-band RBJ biquad EQ (`60 Hz`–`14 kHz`), Super Bass, Speech Booster, and session-scoped Android `LoudnessEnhancer`.
 - **Direct Network Streaming:** Supports **HTTPS MP4/WebM/MKV**, **HLS (`.m3u8`)**, **DASH (`.mpd`)**, and **RTSP** with HTTPS-by-default security (`cleartextTrafficPermitted="false"`), 1-tap `Switch to HTTPS`, structured HTTP/DNS/TLS error handling, and Room-backed Recent Streams with automatic redaction of secret query parameters.
 - **AES-256-GCM Private Vault:** Optional PIN + Biometric encrypted container (`filesDir/vault/<uuid>.vgv`) backed by Android Keystore. Decrypts 64 KiB chunks directly into ExoPlayer memory with **zero plaintext temp files**, **PiP disabled**, and automatic background locking.

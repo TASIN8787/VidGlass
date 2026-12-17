@@ -252,6 +252,7 @@ class Media3PlaybackController(
 
         override fun onVideoSizeChanged(videoSize: VideoSize) {
             if (videoSize.width > 0 && videoSize.height > 0) {
+                // Media3 1.1+ already delivers display-oriented width/height in VideoSize
                 _playbackState.update {
                     it.copy(videoWidth = videoSize.width, videoHeight = videoSize.height)
                 }

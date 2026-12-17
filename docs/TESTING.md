@@ -7,7 +7,7 @@ Command executed:
 .\gradlew.bat testDebugUnitTest --console=plain
 ```
 
-**Result:** **58 / 58 passed** (`0` failures, `0` errors, `0` skipped).
+**Result:** **60 / 60 passed** (`0` failures, `0` errors, `0` skipped).
 
 | Test Suite | Tests | Coverage |
 |---|---:|---|
@@ -22,7 +22,7 @@ Command executed:
 | `VidGlassAudioProcessorTest` | 8 | 0–400% gain math, `tanh` soft-knee clipping ceiling, 20ms ramp, 5-band RBJ EQ, Super Bass & Speech Booster frequency response |
 | `ValidateStreamUrlUseCaseTest` | 7 | HTTPS/HLS/DASH/RTSP detection, cleartext HTTP rejection + HTTPS suggestion, credential & webpage rejection, secret query stripping, prefix fuzzing |
 | `PlaybackErrorMapperTest` | 2 | HTTP 401/403/404/410/5xx, DNS, timeout, TLS mapping with zero URL leakage |
-| `PlaybackPolicyAndErrorTest` | 4 | Resume threshold policy, aspect/speed bounds, playback error formatting |
+| `PlaybackPolicyAndErrorTest` | 6 | Resume threshold policy, seek bounds, 90°/270° rotation dimension normalization, portrait vs. landscape fullscreen orientation policy, playback error formatting |
 | `ExternalSubtitleParserTest` | 3 | `.srt` & `.vtt` cue parsing, overlapping/malformed block resilience, delay offset |
 | `BufferProfileConfigTest` | 1 | `DefaultLoadControl` Low / Balanced / High buffer profile mapping |
 

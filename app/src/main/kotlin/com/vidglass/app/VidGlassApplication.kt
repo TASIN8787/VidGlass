@@ -24,6 +24,21 @@ class VidGlassApplication : Application(), SingletonImageLoader.Factory {
         appContainer = AppContainer(this)
     }
 
+    @Suppress("DEPRECATION")
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (::appContainer.isInitialized && level >= TRIM_MEMORY_RUNNING_LOW) {
+            appContainer.scrubPreviewCache.clearMemory()
+        }
+    }
+
+    override fun onLowMemory() {
+        super.onLowMemory()
+        if (::appContainer.isInitialized) {
+            appContainer.scrubPreviewCache.clearMemory()
+        }
+    }
+
     private fun enableDebugStrictMode() {
         StrictMode.setThreadPolicy(
             StrictMode.ThreadPolicy.Builder()

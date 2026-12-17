@@ -168,9 +168,14 @@ class MediaStoreScanner(
         }
         val durationMs = cursor.safeLong(cols.duration).coerceAtLeast(0L)
         val mimeType = cursor.safeString(cols.mimeType).ifBlank { "video/*" }
-        val width = cursor.safeInt(cols.width).coerceAtLeast(0)
-        val height = cursor.safeInt(cols.height).coerceAtLeast(0)
+        val rawWidth = cursor.safeInt(cols.width).coerceAtLeast(0)
+        val rawHeight = cursor.safeInt(cols.height).coerceAtLeast(0)
         val orientation = cursor.safeInt(cols.orientation).coerceAtLeast(0)
+        val (width, height) = com.vidglass.app.playback.PlaybackResumePolicy.normalizeDisplayDimensions(
+            width = rawWidth,
+            height = rawHeight,
+            rotationDegrees = orientation,
+        )
         val dateAdded = cursor.safeLong(cols.dateAdded).coerceAtLeast(0L)
         val dateModified = cursor.safeLong(cols.dateModified).coerceAtLeast(dateAdded)
         val resolvedVolume = cursor.safeString(cols.volumeName).ifBlank { fallbackVolume }

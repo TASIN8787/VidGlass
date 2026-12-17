@@ -144,8 +144,8 @@ class ScrubPreviewCache(
 
     companion object {
         const val SCRUB_CACHE_DIR = "scrub_previews"
-        const val DEFAULT_MAX_MEMORY_BYTES: Int = 12 * 1024 * 1024   // 12 MB L1 RAM cap
-        const val DEFAULT_MAX_DISK_BYTES: Long = 40L * 1024L * 1024L // 40 MB L2 disk cap
-        private const val JPEG_QUALITY = 82
+        const val DEFAULT_MAX_MEMORY_BYTES: Int = 6 * 1024 * 1024    // 6 MB L1 RAM cap (~90 RGB_565 frames)
+        const val DEFAULT_MAX_DISK_BYTES: Long = 32L * 1024L * 1024L // 32 MB L2 disk cap
+        private const val JPEG_QUALITY = 80
     }
 }

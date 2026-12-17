@@ -1,7 +1,9 @@
 package com.vidglass.app.playback
 
+import android.content.pm.ActivityInfo
 import androidx.media3.common.PlaybackException
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -70,5 +72,64 @@ class PlaybackPolicyAndErrorTest {
 
         val drmMsg = PlaybackErrorMapper.mapErrorCode(PlaybackException.ERROR_CODE_DRM_LICENSE_ACQUISITION_FAILED)
         assertTrue(drmMsg.contains("DRM", ignoreCase = true))
+    }
+
+    @Test
+    fun displayDimensions_swapsWidthAndHeightFor90And270RotationMetadata() {
+        assertEquals(2160 to 3840, PlaybackResumePolicy.normalizeDisplayDimensions(3840, 2160, 90))
+        assertEquals(2160 to 3840, PlaybackResumePolicy.normalizeDisplayDimensions(3840, 2160, 270))
+        assertEquals(3840 to 2160, PlaybackResumePolicy.normalizeDisplayDimensions(3840, 2160, 0))
+        assertEquals(3840 to 2160, PlaybackResumePolicy.normalizeDisplayDimensions(3840, 2160, 180))
+        assertEquals(1080 to 1920, PlaybackResumePolicy.normalizeDisplayDimensions(1080, 1920, 0))
+    }
+
+    @Test
+    fun fullscreenOrientation_keepsPortraitVideosVerticalAndLandscapeVideosHorizontal() {
+        assertTrue(PlaybackResumePolicy.isPortraitVideo(1080, 1920))
+        assertTrue(PlaybackResumePolicy.isPortraitVideo(2160, 3840))
+        assertFalse(PlaybackResumePolicy.isPortraitVideo(1920, 1080))
+        assertFalse(PlaybackResumePolicy.isPortraitVideo(1080, 1080))
+        assertFalse(PlaybackResumePolicy.isPortraitVideo(0, 0))
+
+        // Vertical video fullscreen stays in sensor portrait
+        assertEquals(
+            ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT,
+            PlaybackResumePolicy.resolveRequestedOrientation(
+                isOrientationLocked = false,
+                isFullscreen = true,
+                videoWidth = 1080,
+                videoHeight = 1920,
+            ),
+        )
+        // Landscape video fullscreen rotates to sensor landscape
+        assertEquals(
+            ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE,
+            PlaybackResumePolicy.resolveRequestedOrientation(
+                isOrientationLocked = false,
+                isFullscreen = true,
+                videoWidth = 1920,
+                videoHeight = 1080,
+            ),
+        )
+        // Orientation lock always wins
+        assertEquals(
+            ActivityInfo.SCREEN_ORIENTATION_LOCKED,
+            PlaybackResumePolicy.resolveRequestedOrientation(
+                isOrientationLocked = true,
+                isFullscreen = true,
+                videoWidth = 1080,
+                videoHeight = 1920,
+            ),
+        )
+        // Non-fullscreen leaves orientation unspecified
+        assertEquals(
+            ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED,
+            PlaybackResumePolicy.resolveRequestedOrientation(
+                isOrientationLocked = false,
+                isFullscreen = false,
+                videoWidth = 1080,
+                videoHeight = 1920,
+            ),
+        )
     }
 }

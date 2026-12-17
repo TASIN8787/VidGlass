@@ -10,7 +10,7 @@ import kotlin.math.roundToInt
 object ScrubQuantizer {
 
     const val PREVIEW_MAX_WIDTH_PX = 240
-    const val PREVIEW_MAX_HEIGHT_PX = 135
+    const val PREVIEW_MAX_HEIGHT_PX = 240
 
     /**
      * Selects a bucket interval proportional to duration and resolution so short clips feel
