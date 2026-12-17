@@ -53,6 +53,6 @@ class ThumbnailCacheManager(
     companion object {
         const val VIDEO_THUMB_CACHE_DIR = "video_thumbs"
         const val MAX_DISK_CACHE_BYTES: Long = 64L * 1024L * 1024L // 64 MB cap
-        const val MEMORY_CACHE_PERCENT: Double = 0.15
+        const val MEMORY_CACHE_PERCENT: Double = 0.12
     }
 }

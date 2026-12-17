@@ -10,6 +10,7 @@ import com.vidglass.app.domain.model.EqPreset
 import com.vidglass.app.domain.model.FolderSummary
 import com.vidglass.app.domain.model.NetworkBufferProfile
 import com.vidglass.app.domain.model.PermissionState
+import com.vidglass.app.domain.model.PlaybackProgressState
 import com.vidglass.app.domain.model.PlaybackToolsState
 import com.vidglass.app.domain.model.PlaylistSummary
 import com.vidglass.app.domain.model.ScanState
@@ -82,6 +83,7 @@ interface StreamHistoryRepository {
 interface PlaybackSessionGateway {
     val player: StateFlow<Player?>
     val playbackState: StateFlow<ActivePlaybackState>
+    val playbackProgress: StateFlow<PlaybackProgressState>
     val audioDspState: StateFlow<AudioDspState>
     val playbackToolsState: StateFlow<PlaybackToolsState>
 
@@ -141,5 +143,6 @@ interface SettingsGateway {
     fun setSkipFilesUnder5Mb(enabled: Boolean)
     fun setNetworkBufferProfile(profile: NetworkBufferProfile)
     fun setGestureControlsEnabled(enabled: Boolean)
+    fun setHapticsEnabled(enabled: Boolean)
     fun clearThumbnailCache()
 }

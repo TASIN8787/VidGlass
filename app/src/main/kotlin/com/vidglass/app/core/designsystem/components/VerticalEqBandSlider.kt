@@ -1,5 +1,8 @@
 package com.vidglass.app.core.designsystem.components
 
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -11,7 +14,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -26,6 +33,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.unit.dp
 import com.vidglass.app.core.designsystem.VidGlassTheme
+import com.vidglass.app.core.designsystem.rememberVidGlassHaptics
 import kotlin.math.roundToInt
 
 @Composable
@@ -37,10 +45,31 @@ fun VerticalEqBandSlider(
     rangeDb: ClosedFloatingPointRange<Float> = -12f..12f,
 ) {
     val colors = VidGlassTheme.colors
+    val haptics = rememberVidGlassHaptics()
     val currentOnChange by rememberUpdatedState(onGainDbChange)
     val clamped = gainDb.coerceIn(rangeDb.start, rangeDb.endInclusive)
     val fraction = ((clamped - rangeDb.start) / (rangeDb.endInclusive - rangeDb.start)).coerceIn(0f, 1f)
     val formattedDb = if (clamped >= 0f) "+${clamped.roundToInt()}" else "${clamped.roundToInt()}"
+
+    var isDragging by remember { mutableStateOf(false) }
+    var lastDbInt by remember { mutableIntStateOf(clamped.roundToInt()) }
+    val knobScale by animateFloatAsState(
+        targetValue = if (isDragging) 1.32f else 1f,
+        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessHigh),
+        label = "eqKnobScale",
+    )
+
+    fun commitDb(dbInt: Int, isTap: Boolean) {
+        if (dbInt != lastDbInt || isTap) {
+            when {
+                dbInt == 0 -> haptics.detent()
+                isTap -> haptics.tap()
+                else -> haptics.tick()
+            }
+            lastDbInt = dbInt
+        }
+        currentOnChange(dbInt.toFloat())
+    }
 
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -69,15 +98,30 @@ fun VerticalEqBandSlider(
                     detectTapGestures { offset ->
                         val frac = 1f - (offset.y / size.height.toFloat()).coerceIn(0f, 1f)
                         val db = rangeDb.start + frac * (rangeDb.endInclusive - rangeDb.start)
-                        currentOnChange(db.roundToInt().toFloat())
+                        commitDb(db.roundToInt(), isTap = true)
                     }
                 }
                 .pointerInput(Unit) {
-                    detectDragGestures { change, _ ->
+                    detectDragGestures(
+                        onDragStart = { startOffset ->
+                            isDragging = true
+                            haptics.gestureStart()
+                            val frac = 1f - (startOffset.y / size.height.toFloat()).coerceIn(0f, 1f)
+                            val db = rangeDb.start + frac * (rangeDb.endInclusive - rangeDb.start)
+                            commitDb(db.roundToInt(), isTap = false)
+                        },
+                        onDragEnd = {
+                            isDragging = false
+                            haptics.gestureEnd()
+                        },
+                        onDragCancel = {
+                            isDragging = false
+                        },
+                    ) { change, _ ->
                         change.consume()
                         val frac = 1f - (change.position.y / size.height.toFloat()).coerceIn(0f, 1f)
                         val db = rangeDb.start + frac * (rangeDb.endInclusive - rangeDb.start)
-                        currentOnChange(db.roundToInt().toFloat())
+                        commitDb(db.roundToInt(), isTap = false)
                     }
                 },
         ) {
@@ -99,7 +143,7 @@ fun VerticalEqBandSlider(
             // Center 0dB marker tick
             val midY = (topY + bottomY) / 2f
             drawLine(
-                color = Color.White.copy(alpha = 0.25f),
+                color = Color.White.copy(alpha = 0.28f),
                 start = Offset(centerX - 8.dp.toPx(), midY),
                 end = Offset(centerX + 8.dp.toPx(), midY),
                 strokeWidth = 1.dp.toPx(),
@@ -120,13 +164,13 @@ fun VerticalEqBandSlider(
 
             // Glowing knob
             drawCircle(
-                color = colors.accentAmber.copy(alpha = 0.35f),
-                radius = 11.dp.toPx(),
+                color = colors.accentAmber.copy(alpha = if (isDragging) 0.50f else 0.35f),
+                radius = 11.dp.toPx() * knobScale,
                 center = Offset(centerX, activeY),
             )
             drawCircle(
                 color = Color.White,
-                radius = 6.5.dp.toPx(),
+                radius = if (isDragging) 7.5.dp.toPx() else 6.5.dp.toPx(),
                 center = Offset(centerX, activeY),
             )
         }

@@ -39,6 +39,7 @@ import androidx.compose.material.icons.rounded.Radar
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Security
+import androidx.compose.material.icons.rounded.Vibration
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.HorizontalDivider
@@ -101,6 +102,7 @@ fun SettingsScreen(
     onSelectBufferProfile: (NetworkBufferProfile) -> Unit,
     onClearCache: () -> Unit,
     onToggleGestures: (Boolean) -> Unit,
+    onToggleHaptics: (Boolean) -> Unit,
     onSelectTab: (VidGlassTab) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -534,7 +536,7 @@ fun SettingsScreen(
                 }
 
                 // GENERAL SECTION
-                if (matches("general", "theme", "gesture", "privacy", "about", "version")) {
+                if (matches("general", "theme", "gesture", "haptic", "vibrate", "touch", "feel", "privacy", "about", "version")) {
                     item(key = "section_general") {
                         GlassCard(modifier = Modifier.fillMaxWidth(), strongSurface = true) {
                             Text(
@@ -566,6 +568,19 @@ fun SettingsScreen(
                                     GlassSwitch(
                                         checked = settingsState.gestureControlsEnabled,
                                         onCheckedChange = onToggleGestures,
+                                    )
+                                },
+                            )
+                            HorizontalDivider(color = colors.borderSubtle)
+
+                            GlassSettingRow(
+                                title = "Haptic Feedback",
+                                subtitle = "Tactile clicks, dial notches & gesture confirmation",
+                                leadingIcon = Icons.Rounded.Vibration,
+                                trailing = {
+                                    GlassSwitch(
+                                        checked = settingsState.hapticsEnabled,
+                                        onCheckedChange = onToggleHaptics,
                                     )
                                 },
                             )

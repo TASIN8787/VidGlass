@@ -9,16 +9,19 @@ import android.view.WindowManager
 import androidx.activity.compose.BackHandler
 import androidx.annotation.OptIn
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -42,6 +45,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
+import androidx.compose.material.icons.rounded.Brightness6
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Forward10
@@ -95,11 +99,14 @@ import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupProperties
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.ui.compose.ContentFrame
 import androidx.media3.ui.compose.SURFACE_TYPE_TEXTURE_VIEW
 import com.vidglass.app.core.designsystem.VidGlassTheme
+import com.vidglass.app.core.designsystem.rememberVidGlassHaptics
+import com.vidglass.app.core.designsystem.vidGlassPressScale
 import com.vidglass.app.core.designsystem.components.AmbientGlowPlacement
 import com.vidglass.app.core.designsystem.components.GlassBackground
 import com.vidglass.app.core.designsystem.components.GlassBadge
@@ -112,6 +119,7 @@ import com.vidglass.app.core.util.Formatters
 import com.vidglass.app.domain.model.ActivePlaybackState
 import com.vidglass.app.domain.model.AspectRatioMode
 import com.vidglass.app.domain.model.AudioDspState
+import com.vidglass.app.domain.model.PlaybackProgressState
 import com.vidglass.app.domain.model.PlaybackToolsState
 import com.vidglass.app.domain.model.VideoItem
 import com.vidglass.app.MainActivity
@@ -121,6 +129,7 @@ import com.vidglass.app.playback.audio.AudioDspMath
 import com.vidglass.app.playback.scrub.ScrubPreviewUiState
 import com.vidglass.app.playback.scrub.ScrubQuantizer
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.StateFlow
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -135,6 +144,7 @@ private tailrec fun Context.findPlayerActivity(): Activity? = when (this) {
 fun PlayerScreen(
     player: Player?,
     playbackState: ActivePlaybackState,
+    playbackProgressFlow: StateFlow<PlaybackProgressState>,
     scrubPreviewState: ScrubPreviewUiState,
     audioDspState: AudioDspState,
     playbackToolsState: PlaybackToolsState,
@@ -166,6 +176,7 @@ fun PlayerScreen(
     onEnterPip: () -> Unit = {},
 ) {
     val colors = VidGlassTheme.colors
+    val haptics = rememberVidGlassHaptics()
     val context = LocalContext.current
     val activity = remember(context) { context.findPlayerActivity() }
     val configuration = LocalConfiguration.current
@@ -174,7 +185,7 @@ fun PlayerScreen(
 
     var controlsVisible by remember { mutableStateOf(true) }
     var isScrubbing by remember { mutableStateOf(false) }
-    var scrubPositionMs by remember { mutableFloatStateOf(playbackState.positionMs.toFloat()) }
+    var scrubPositionMs by remember { mutableFloatStateOf(playbackProgressFlow.value.positionMs.toFloat()) }
     var pendingSeekTargetMs by remember { mutableStateOf<Long?>(null) }
     var hadVaultSession by remember { mutableStateOf(playbackState.isVaultPlayback) }
     var gestureHudMessage by remember { mutableStateOf<String?>(null) }
@@ -184,6 +195,7 @@ fun PlayerScreen(
     val latestOnVolumeChange by rememberUpdatedState(onVolumePercentChange)
     val latestOnSkipBack by rememberUpdatedState(onSkipBack10s)
     val latestOnSkipForward by rememberUpdatedState(onSkipForward10s)
+    val latestHaptics by rememberUpdatedState(haptics)
 
     LaunchedEffect(gestureHudMessage) {
         if (gestureHudMessage != null) {
@@ -346,12 +358,6 @@ fun PlayerScreen(
         }
     }
 
-    LaunchedEffect(playbackState.positionMs, isScrubbing, pendingSeekTargetMs) {
-        if (!isScrubbing && pendingSeekTargetMs == null) {
-            scrubPositionMs = playbackState.positionMs.toFloat()
-        }
-    }
-
     // Auto-fade controls during active playback when not scrubbing, buffering, errored, or locked
     LaunchedEffect(
         controlsVisible,
@@ -380,12 +386,6 @@ fun PlayerScreen(
         resWidth > 0 && resHeight > 0 -> Formatters.resolutionBadge(resWidth, resHeight)
         playbackState.activeStream != null -> playbackState.activeStream.protocol.badge
         else -> "MEDIA3"
-    }
-    val durationMs = playbackState.durationMs.coerceAtLeast(1L)
-    val displayPositionMs = when {
-        isScrubbing -> scrubPositionMs.toLong()
-        pendingSeekTargetMs != null -> pendingSeekTargetMs!!
-        else -> playbackState.positionMs
     }
 
     if (isInPipMode) {
@@ -425,9 +425,15 @@ fun PlayerScreen(
                 !playbackState.isControlsLocked &&
                 playbackState.playbackError == null
             detectTapGestures(
-                onTap = { controlsVisible = !controlsVisible },
+                onTap = {
+                    if (playbackState.isControlsLocked) {
+                        latestHaptics.reject()
+                    }
+                    controlsVisible = !controlsVisible
+                },
                 onDoubleTap = if (activeGestures && playbackState.isSeekable && !playbackState.isLiveStream) {
                     { offset ->
+                        latestHaptics.doubleSkip()
                         if (offset.x < size.width / 2f) {
                             latestOnSkipBack()
                             gestureHudMessage = "-10s"
@@ -454,6 +460,8 @@ fun PlayerScreen(
             var dragStartBrightness = 0.5f
             var dragStartVolume = 100f
             var cumulativeDy = 0f
+            var lastBrightnessStep = -1
+            var lastVolumeValue = -1
 
             detectVerticalDragGestures(
                 onDragStart = { startOffset ->
@@ -466,6 +474,12 @@ fun PlayerScreen(
                         0.5f
                     }
                     dragStartVolume = latestVolumePercent.toFloat()
+                    lastBrightnessStep = (dragStartBrightness * 20f).roundToInt()
+                    lastVolumeValue = latestVolumePercent
+                    latestHaptics.gestureStart()
+                },
+                onDragEnd = {
+                    latestHaptics.gestureEnd()
                 },
                 onVerticalDrag = { change, dragAmount ->
                     change.consume()
@@ -479,12 +493,28 @@ fun PlayerScreen(
                             lp.screenBrightness = nextBrightness
                             win.attributes = lp
                         }
-                        gestureHudMessage = "Brightness ${(nextBrightness * 100f).roundToInt()}%"
+                        val pct = (nextBrightness * 100f).roundToInt()
+                        val step = pct / 5
+                        if (step != lastBrightnessStep) {
+                            lastBrightnessStep = step
+                            latestHaptics.tick()
+                        }
+                        gestureHudMessage = "Brightness $pct%"
                     } else {
                         val maxPct = latestMaxVolumePercent.toFloat()
                         val nextVol = (dragStartVolume + deltaFraction * maxPct)
                             .roundToInt()
                             .coerceIn(0, latestMaxVolumePercent)
+                        if (nextVol != lastVolumeValue) {
+                            val hitDetent = (nextVol == 0 || nextVol == 100 || nextVol == 200 || nextVol == 300 || nextVol == 400) ||
+                                (lastVolumeValue < 100 && nextVol > 100) || (lastVolumeValue > 100 && nextVol < 100)
+                            if (hitDetent) {
+                                latestHaptics.detent()
+                            } else if (nextVol / 10 != lastVolumeValue / 10) {
+                                latestHaptics.tick()
+                            }
+                            lastVolumeValue = nextVol
+                        }
                         latestOnVolumeChange(nextVol)
                         gestureHudMessage = "Volume $nextVol%"
                     }
@@ -576,12 +606,13 @@ fun PlayerScreen(
                                 verticalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
                                 SeekTimelineWithPreview(
-                                    positionMs = displayPositionMs,
-                                    actualPlaybackPositionMs = playbackState.positionMs,
-                                    durationMs = durationMs,
+                                    playbackProgressFlow = playbackProgressFlow,
+                                    fallbackDurationMs = playbackState.durationMs,
                                     isSeekable = playbackState.isSeekable,
                                     isLiveStream = playbackState.isLiveStream,
                                     isScrubbing = isScrubbing,
+                                    scrubPositionMs = scrubPositionMs.toLong(),
+                                    pendingSeekTargetMs = pendingSeekTargetMs,
                                     scrubPreviewState = scrubPreviewState,
                                     isLandscape = isDeviceLandscape,
                                     isPortraitVideo = isPortraitVideo,
@@ -718,12 +749,13 @@ fun PlayerScreen(
 
                 if (!playbackState.isControlsLocked) {
                     SeekTimelineWithPreview(
-                        positionMs = displayPositionMs,
-                        actualPlaybackPositionMs = playbackState.positionMs,
-                        durationMs = durationMs,
+                        playbackProgressFlow = playbackProgressFlow,
+                        fallbackDurationMs = playbackState.durationMs,
                         isSeekable = playbackState.isSeekable,
                         isLiveStream = playbackState.isLiveStream,
                         isScrubbing = isScrubbing,
+                        scrubPositionMs = scrubPositionMs.toLong(),
+                        pendingSeekTargetMs = pendingSeekTargetMs,
                         scrubPreviewState = scrubPreviewState,
                         isLandscape = false,
                         isPortraitVideo = isPortraitVideo,
@@ -825,6 +857,8 @@ fun PlayerScreen(
                             onValueChange = { onVolumePercentChange(it.roundToInt()) },
                             valueRange = 0f..audioDspState.maxAllowedPercent.toFloat(),
                             activeColor = if (audioDspState.volumePercent > 200) Color(0xFFFF6B35) else colors.accentAmber,
+                            hapticStep = 10f,
+                            detentValues = listOf(0f, 100f, 200f, 300f, 400f),
                             modifier = Modifier.fillMaxWidth(),
                         )
                     }
@@ -1043,17 +1077,39 @@ private fun PlayerVideoViewport(
             }
         }
 
-        if (!gestureHudMessage.isNullOrBlank() && playbackError == null) {
-            Box(
+        AnimatedVisibility(
+            visible = !gestureHudMessage.isNullOrBlank() && playbackError == null,
+            enter = fadeIn(tween(120)) + scaleIn(initialScale = 0.90f, animationSpec = tween(140)),
+            exit = fadeOut(tween(180)) + scaleOut(targetScale = 0.92f, animationSpec = tween(180)),
+            modifier = Modifier.align(Alignment.Center),
+        ) {
+            val hudText = gestureHudMessage.orEmpty()
+            val hudIcon = when {
+                hudText.startsWith("Brightness") -> Icons.Rounded.Brightness6
+                hudText.startsWith("Volume") -> Icons.AutoMirrored.Rounded.VolumeUp
+                hudText.startsWith("-10") -> Icons.Rounded.Replay10
+                hudText.startsWith("+10") -> Icons.Rounded.Forward10
+                else -> null
+            }
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
                 modifier = Modifier
-                    .align(Alignment.Center)
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(Color(0xD9121318))
-                    .border(1.dp, colors.borderWarm, RoundedCornerShape(14.dp))
-                    .padding(horizontal = 16.dp, vertical = 9.dp),
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(Color(0xE6121318))
+                    .border(1.dp, colors.borderWarm, RoundedCornerShape(16.dp))
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
             ) {
+                if (hudIcon != null) {
+                    Icon(
+                        imageVector = hudIcon,
+                        contentDescription = null,
+                        tint = colors.accentAmberBright,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
                 Text(
-                    text = gestureHudMessage,
+                    text = hudText,
                     style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                     color = colors.accentAmberBright,
                 )
@@ -1116,22 +1172,40 @@ private fun PlayerVideoViewport(
 
 @Composable
 private fun SeekTimelineWithPreview(
-    positionMs: Long,
-    actualPlaybackPositionMs: Long,
-    durationMs: Long,
+    playbackProgressFlow: StateFlow<PlaybackProgressState>,
+    fallbackDurationMs: Long,
     isSeekable: Boolean,
     isLiveStream: Boolean,
     isScrubbing: Boolean,
+    scrubPositionMs: Long,
+    pendingSeekTargetMs: Long?,
     scrubPreviewState: ScrubPreviewUiState,
     isLandscape: Boolean,
     isPortraitVideo: Boolean,
     onScrubChange: (Float) -> Unit,
     onScrubFinished: () -> Unit,
 ) {
+    // Collect high-frequency progress ticks strictly inside this seekbar subtree so PlayerScreen
+    // and VideoViewport do NOT recompose on every timestamp tick.
+    val progressState by playbackProgressFlow.collectAsStateWithLifecycle()
+    val durationMs = progressState.durationMs.takeIf { it > 0L } ?: fallbackDurationMs.coerceAtLeast(1L)
+    val actualPlaybackPositionMs = progressState.positionMs
+    val positionMs = when {
+        isScrubbing -> scrubPositionMs
+        pendingSeekTargetMs != null -> pendingSeekTargetMs
+        else -> actualPlaybackPositionMs
+    }
+
     val colors = VidGlassTheme.colors
     val density = LocalDensity.current
     val safeDuration = durationMs.coerceAtLeast(1L)
     val fraction = (positionMs.toFloat() / safeDuration.toFloat()).coerceIn(0f, 1f)
+    val bufferedFraction = if (!isLiveStream && progressState.bufferedPositionMs > 0L) {
+        (progressState.bufferedPositionMs.toFloat() / safeDuration.toFloat()).coerceIn(0f, 1f)
+    } else {
+        null
+    }
+    val scrubTickStepMs = (safeDuration / 40f).coerceIn(1_000f, 15_000f)
     val showPreview = isScrubbing && isSeekable
     val isTimeOnly = scrubPreviewState.isTimeOnlyFallback
     val previewBmp = scrubPreviewState.previewBitmap?.takeUnless { it.isRecycled }
@@ -1304,6 +1378,9 @@ private fun SeekTimelineWithPreview(
                 onValueChangeFinished = onScrubFinished,
                 valueRange = 0f..safeDuration.toFloat(),
                 enabled = isSeekable && !isLiveStream,
+                bufferedFraction = bufferedFraction,
+                hapticStep = scrubTickStepMs,
+                confirmOnRelease = true,
                 modifier = Modifier.fillMaxWidth(),
             )
         }
@@ -1414,14 +1491,24 @@ private fun QuickMetaTile(
     modifier: Modifier = Modifier,
 ) {
     val colors = VidGlassTheme.colors
-    val shape = RoundedCornerShape(12.dp)
+    val haptics = rememberVidGlassHaptics()
+    val shape = remember { RoundedCornerShape(12.dp) }
+    val interactionSource = remember { MutableInteractionSource() }
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = modifier
+            .vidGlassPressScale(interactionSource, pressedScale = 0.94f)
             .clip(shape)
             .background(colors.surfaceGlass)
             .border(1.dp, colors.borderSubtle, shape)
-            .clickable(role = Role.Button, onClick = onClick)
+            .clickable(
+                interactionSource = interactionSource,
+                indication = LocalIndication.current,
+                role = Role.Button,
+            ) {
+                haptics.tap()
+                onClick()
+            }
             .padding(horizontal = 6.dp, vertical = 8.dp),
     ) {
         Text(
@@ -1446,14 +1533,25 @@ private fun LockedControlsBanner(
     modifier: Modifier = Modifier,
 ) {
     val colors = VidGlassTheme.colors
+    val haptics = rememberVidGlassHaptics()
+    val pillShape = remember { RoundedCornerShape(999.dp) }
+    val interactionSource = remember { MutableInteractionSource() }
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         modifier = modifier
-            .clip(RoundedCornerShape(999.dp))
+            .vidGlassPressScale(interactionSource, pressedScale = 0.95f)
+            .clip(pillShape)
             .background(colors.surfaceGlassStrong)
-            .border(1.dp, colors.borderWarm, RoundedCornerShape(999.dp))
-            .clickable(role = Role.Button, onClick = onUnlock)
+            .border(1.dp, colors.borderWarm, pillShape)
+            .clickable(
+                interactionSource = interactionSource,
+                indication = LocalIndication.current,
+                role = Role.Button,
+            ) {
+                haptics.confirm()
+                onUnlock()
+            }
             .padding(horizontal = 16.dp, vertical = 10.dp),
     ) {
         Icon(

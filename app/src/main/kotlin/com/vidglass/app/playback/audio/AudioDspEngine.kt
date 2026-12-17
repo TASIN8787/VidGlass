@@ -6,6 +6,8 @@ import com.vidglass.app.domain.model.AudioDspState
 import com.vidglass.app.domain.model.AudioGainLimits
 import com.vidglass.app.domain.model.EqPreset
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -33,6 +35,9 @@ class AudioDspEngine(
 
     @Volatile
     private var savedCustomBandsDb: List<Float> = EqPreset.Flat.bandGainsDb
+
+    private var volumePersistJob: Job? = null
+    private var eqPersistJob: Job? = null
 
     private val effectController = AudioEffectController(
         onAvailabilityChanged = { available, _ ->
@@ -93,17 +98,23 @@ class AudioDspEngine(
     }
 
     fun setVolumePercent(percent: Int) {
+        val prevPercent = _state.value.volumePercent
         val updated = _state.updateAndGetCompat { current ->
             val clamped = AudioGainLimits.clampPercent(percent, current.allowBoostTo400)
-            current.copy(volumePercent = clamped)
+            if (clamped == current.volumePercent) current else current.copy(volumePercent = clamped)
         }
+        if (updated.volumePercent == prevPercent) return
         pushToNativePipeline(updated)
-        applicationScope.launch(dispatchers.io) {
-            settingsDataStore.setVolumeBoostPercent(updated.volumePercent)
+        volumePersistJob?.cancel()
+        val targetPercent = updated.volumePercent
+        volumePersistJob = applicationScope.launch(dispatchers.io) {
+            delay(PERSIST_DEBOUNCE_MS)
+            settingsDataStore.setVolumeBoostPercent(targetPercent)
         }
     }
 
     fun setAllowBoostTo400(allowed: Boolean) {
+        volumePersistJob?.cancel()
         val updated = _state.updateAndGetCompat { current ->
             val clamped = AudioGainLimits.clampPercent(current.volumePercent, allowed)
             current.copy(allowBoostTo400 = allowed, volumePercent = clamped)
@@ -122,6 +133,7 @@ class AudioDspEngine(
     }
 
     fun setEqPreset(preset: EqPreset) {
+        eqPersistJob?.cancel()
         val updated = _state.updateAndGetCompat { current ->
             val bands = if (preset == EqPreset.Custom) savedCustomBandsDb else preset.bandGainsDb
             current.copy(eqPreset = preset, eqBandsDb = bands)
@@ -133,16 +145,25 @@ class AudioDspEngine(
     }
 
     fun setEqBandGain(bandIndex: Int, gainDb: Float) {
+        val clampedGain = gainDb.coerceIn(-12f, 12f)
+        val prevState = _state.value
+        if (bandIndex !in prevState.eqBandsDb.indices) return
+        if (prevState.eqPreset == EqPreset.Custom && prevState.eqBandsDb[bandIndex] == clampedGain) return
+
         val updated = _state.updateAndGetCompat { current ->
             if (bandIndex !in current.eqBandsDb.indices) return@updateAndGetCompat current
             val nextBands = current.eqBandsDb.toMutableList()
-            nextBands[bandIndex] = gainDb.coerceIn(-12f, 12f)
+            nextBands[bandIndex] = clampedGain
             savedCustomBandsDb = nextBands
             current.copy(eqPreset = EqPreset.Custom, eqBandsDb = nextBands)
         }
         pushToNativePipeline(updated)
-        applicationScope.launch(dispatchers.io) {
-            settingsDataStore.setEqState(updated.eqPreset, updated.eqBandsDb)
+        eqPersistJob?.cancel()
+        val targetPreset = updated.eqPreset
+        val targetBands = updated.eqBandsDb
+        eqPersistJob = applicationScope.launch(dispatchers.io) {
+            delay(PERSIST_DEBOUNCE_MS)
+            settingsDataStore.setEqState(targetPreset, targetBands)
         }
     }
 
@@ -177,6 +198,8 @@ class AudioDspEngine(
     }
 
     fun resetAudioToNormal() {
+        volumePersistJob?.cancel()
+        eqPersistJob?.cancel()
         effectController.setLoudnessEnhancerEnabled(false)
         val updated = _state.updateAndGetCompat {
             it.copy(
@@ -212,5 +235,9 @@ class AudioDspEngine(
             val next = transform(prev)
             if (compareAndSet(prev, next)) return next
         }
+    }
+
+    companion object {
+        private const val PERSIST_DEBOUNCE_MS = 250L
     }
 }

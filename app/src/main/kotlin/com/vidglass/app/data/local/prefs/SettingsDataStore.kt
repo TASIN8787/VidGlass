@@ -37,6 +37,7 @@ data class FoundationPreferences(
     val skipFilesUnder5Mb: Boolean = false,
     val networkBufferProfile: NetworkBufferProfile = NetworkBufferProfile.Balanced,
     val gestureControlsEnabled: Boolean = true,
+    val hapticsEnabled: Boolean = true,
     val lastScanEpochMs: Long? = null,
     val volumeBoostPercent: Int = AudioGainLimits.NORMAL_PERCENT,
     val allowVolumeBoost400: Boolean = true,
@@ -86,6 +87,7 @@ class SettingsDataStore(context: Context) {
                 NetworkBufferProfile.entries.firstOrNull { it.name == name }
             } ?: NetworkBufferProfile.Balanced,
             gestureControlsEnabled = prefs[KEY_GESTURE_CONTROLS_ENABLED] ?: true,
+            hapticsEnabled = prefs[KEY_HAPTICS_ENABLED] ?: true,
             lastScanEpochMs = prefs[KEY_LAST_SCAN_EPOCH_MS]?.takeIf { it > 0L },
             volumeBoostPercent = AudioGainLimits.clampPercent(rawPercent, allowBoost),
             allowVolumeBoost400 = allowBoost,
@@ -169,6 +171,10 @@ class SettingsDataStore(context: Context) {
 
     suspend fun setGestureControlsEnabled(enabled: Boolean) {
         dataStore.edit { prefs -> prefs[KEY_GESTURE_CONTROLS_ENABLED] = enabled }
+    }
+
+    suspend fun setHapticsEnabled(enabled: Boolean) {
+        dataStore.edit { prefs -> prefs[KEY_HAPTICS_ENABLED] = enabled }
     }
 
     suspend fun setLastScanEpochMs(epochMs: Long) {
@@ -348,6 +354,7 @@ class SettingsDataStore(context: Context) {
         private val KEY_SKIP_FILES_UNDER_5MB = booleanPreferencesKey("skip_files_under_5mb")
         private val KEY_NETWORK_BUFFER_PROFILE = stringPreferencesKey("network_buffer_profile")
         private val KEY_GESTURE_CONTROLS_ENABLED = booleanPreferencesKey("gesture_controls_enabled")
+        private val KEY_HAPTICS_ENABLED = booleanPreferencesKey("haptics_enabled")
         private val KEY_LAST_SCAN_EPOCH_MS = longPreferencesKey("last_scan_epoch_ms")
         private val KEY_VOLUME_BOOST_PERCENT = intPreferencesKey("volume_boost_percent")
         private val KEY_ALLOW_BOOST_400 = booleanPreferencesKey("allow_volume_boost_400")

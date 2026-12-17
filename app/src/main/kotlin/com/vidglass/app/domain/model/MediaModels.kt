@@ -226,6 +226,13 @@ data class StreamEntry(
 }
 
 @Immutable
+data class PlaybackProgressState(
+    val positionMs: Long = 0L,
+    val bufferedPositionMs: Long = 0L,
+    val durationMs: Long = 0L,
+)
+
+@Immutable
 data class ActivePlaybackState(
     val currentVideo: VideoItem? = null,
     val activeStream: StreamEntry? = null,
@@ -262,6 +269,7 @@ data class AppSettingsState(
     val networkBufferProfile: NetworkBufferProfile = NetworkBufferProfile.Balanced,
     val thumbnailCacheBytes: Long = 0L,
     val gestureControlsEnabled: Boolean = true,
+    val hapticsEnabled: Boolean = true,
     val lastScanEpochMs: Long? = null,
     val safFolders: List<String> = emptyList(),
 )

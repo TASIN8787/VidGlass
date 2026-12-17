@@ -28,6 +28,7 @@ import com.vidglass.app.domain.model.ActivePlaybackState
 import com.vidglass.app.domain.model.AspectRatioMode
 import com.vidglass.app.domain.model.AudioDspState
 import com.vidglass.app.domain.model.EqPreset
+import com.vidglass.app.domain.model.PlaybackProgressState
 import com.vidglass.app.domain.model.PlaybackToolsState
 import com.vidglass.app.domain.model.StreamEntry
 import com.vidglass.app.domain.model.SubtitleColorOption
@@ -85,6 +86,9 @@ class Media3PlaybackController(
     private val _playbackState = MutableStateFlow(ActivePlaybackState())
     override val playbackState: StateFlow<ActivePlaybackState> = _playbackState.asStateFlow()
 
+    private val _playbackProgress = MutableStateFlow(PlaybackProgressState())
+    override val playbackProgress: StateFlow<PlaybackProgressState> = _playbackProgress.asStateFlow()
+
     override val audioDspState: StateFlow<AudioDspState> = audioDspEngine.state
 
     private val _playbackToolsState = MutableStateFlow(
@@ -137,11 +141,18 @@ class Media3PlaybackController(
                 else -> controller.isCurrentMediaItemSeekable
             }
 
+            val finalPos = if (playbackStateCode == Player.STATE_ENDED && duration > 0L) duration else pos
+            val finalDuration = if (isLive) 0L else duration
+            _playbackProgress.value = PlaybackProgressState(
+                positionMs = finalPos,
+                bufferedPositionMs = buffered,
+                durationMs = finalDuration,
+            )
             _playbackState.update { state ->
                 state.copy(
                     isBuffering = isBuffering,
-                    durationMs = if (isLive) 0L else duration,
-                    positionMs = if (playbackStateCode == Player.STATE_ENDED && duration > 0L) duration else pos,
+                    durationMs = finalDuration,
+                    positionMs = finalPos,
                     bufferedPositionMs = buffered,
                     isSeekable = isSeekable,
                     isLiveStream = isLive,
@@ -172,12 +183,20 @@ class Media3PlaybackController(
                 isLive -> false
                 else -> controller.isCurrentMediaItemSeekable
             }
+            val resolvedDur = if (isLive) 0L else duration.takeIf { it > 0L } ?: _playbackState.value.durationMs
+            val buffered = controller.bufferedPosition.coerceAtLeast(0L)
+            _playbackProgress.update {
+                it.copy(
+                    bufferedPositionMs = buffered,
+                    durationMs = resolvedDur,
+                )
+            }
             _playbackState.update { state ->
                 state.copy(
                     isLiveStream = isLive,
                     isSeekable = isSeekable,
-                    durationMs = if (isLive) 0L else duration.takeIf { it > 0L } ?: state.durationMs,
-                    bufferedPositionMs = controller.bufferedPosition.coerceAtLeast(0L),
+                    durationMs = resolvedDur,
+                    bufferedPositionMs = buffered,
                 )
             }
         }
@@ -196,13 +215,19 @@ class Media3PlaybackController(
             if (matchedVideo != null) {
                 val duration = controller.duration.takeIf { it != C.TIME_UNSET && it > 0L }
                     ?: matchedVideo.durationMs
+                val startPos = controller.currentPosition.coerceAtLeast(0L)
                 val isVault = activeVaultItem != null && matchedVideo.volumeName == "vault"
+                _playbackProgress.value = PlaybackProgressState(
+                    positionMs = startPos,
+                    bufferedPositionMs = controller.bufferedPosition.coerceAtLeast(0L),
+                    durationMs = duration,
+                )
                 _playbackState.update { state ->
                     state.copy(
                         currentVideo = matchedVideo,
                         activeStream = null,
                         durationMs = duration,
-                        positionMs = controller.currentPosition.coerceAtLeast(0L),
+                        positionMs = startPos,
                         videoWidth = matchedVideo.width,
                         videoHeight = matchedVideo.height,
                         playbackError = null,
@@ -220,6 +245,7 @@ class Media3PlaybackController(
             reason: Int,
         ) {
             val pos = newPosition.positionMs.coerceAtLeast(0L)
+            _playbackProgress.update { it.copy(positionMs = pos) }
             _playbackState.update { it.copy(positionMs = pos) }
             updateExternalSubtitleForPosition(pos)
         }
@@ -391,9 +417,13 @@ class Media3PlaybackController(
     private fun ensureController(onReady: (MediaController) -> Unit) {
         applicationScope.launch(dispatchers.main) {
             val existing = _player.value as? MediaController
-            if (existing != null) {
+            if (existing != null && existing.isConnected) {
                 onReady(existing)
                 return@launch
+            }
+            if (existing != null && !existing.isConnected) {
+                runCatching { existing.removeListener(playerListener) }
+                _player.value = null
             }
             pendingCommand = onReady
             if (isConnecting) return@launch
@@ -403,7 +433,19 @@ class Media3PlaybackController(
                 appContext,
                 ComponentName(appContext, VidGlassPlaybackService::class.java),
             )
-            val future = MediaController.Builder(appContext, token).buildAsync()
+            val future = MediaController.Builder(appContext, token)
+                .setListener(
+                    object : MediaController.Listener {
+                        override fun onDisconnected(controller: MediaController) {
+                            stopPositionTicker()
+                            if (_player.value === controller) {
+                                _player.value = null
+                                _playbackState.update { it.copy(isPlaying = false, isBuffering = false) }
+                            }
+                        }
+                    },
+                )
+                .buildAsync()
             controllerFuture = future
             future.addListener(
                 {
@@ -433,6 +475,16 @@ class Media3PlaybackController(
         }
     }
 
+    /** Caps Binder MediaItem queue size around the active index to avoid TransactionTooLargeException on huge libraries. */
+    private fun windowQueueAround(queue: List<VideoItem>, targetIndex: Int): Pair<List<VideoItem>, Int> {
+        if (queue.size <= MAX_BINDER_QUEUE_SIZE) return queue to targetIndex
+        val half = MAX_BINDER_QUEUE_SIZE / 2
+        val start = (targetIndex - half).coerceAtLeast(0)
+        val end = (start + MAX_BINDER_QUEUE_SIZE).coerceAtMost(queue.size)
+        val adjustedStart = (end - MAX_BINDER_QUEUE_SIZE).coerceAtLeast(0)
+        return queue.subList(adjustedStart, end) to (targetIndex - adjustedStart)
+    }
+
     override fun openLocalVideo(video: VideoItem, queue: List<VideoItem>) {
         persistCurrentPositionNow()
         resetPerVideoTransientTools()
@@ -446,17 +498,23 @@ class Media3PlaybackController(
                 }
             }
         }
-        val startIndex = normalizedQueue.indexOfFirst { it.id == video.id }.coerceAtLeast(0)
+        val fullStartIndex = normalizedQueue.indexOfFirst { it.id == video.id }.coerceAtLeast(0)
+        val (windowedQueue, startIndex) = windowQueueAround(normalizedQueue, fullStartIndex)
         val startPositionMs = PlaybackResumePolicy.computeStartPositionMs(
             savedPositionMs = video.lastPositionMs,
             durationMs = video.durationMs,
             resumeEnabled = _playbackToolsState.value.resumeFromLastPlayed,
         )
 
-        activeQueue = normalizedQueue
+        activeQueue = windowedQueue
         activeVaultItem = null
         activeStreamHeaders.set(emptyMap())
 
+        _playbackProgress.value = PlaybackProgressState(
+            positionMs = startPositionMs,
+            bufferedPositionMs = 0L,
+            durationMs = video.durationMs,
+        )
         _playbackState.update {
             it.copy(
                 currentVideo = video,
@@ -471,14 +529,14 @@ class Media3PlaybackController(
                 playbackError = null,
                 videoWidth = video.width,
                 videoHeight = video.height,
-                hasNextInQueue = startIndex < normalizedQueue.lastIndex,
+                hasNextInQueue = startIndex < windowedQueue.lastIndex,
                 hasPreviousInQueue = startIndex > 0,
                 isVaultPlayback = false,
             )
         }
 
         ensureController { controller ->
-            val mediaItems = normalizedQueue.map { toLocalMediaItem(it) }
+            val mediaItems = windowedQueue.map { toLocalMediaItem(it) }
             controller.setMediaItems(mediaItems, startIndex, startPositionMs)
             applyPlayerParameters(controller)
             controller.prepare()
@@ -493,12 +551,13 @@ class Media3PlaybackController(
     override fun updateQueueAroundCurrent(queue: List<VideoItem>) {
         val current = _playbackState.value.currentVideo ?: return
         if (_playbackState.value.isVaultPlayback || queue.size <= 1) return
-        val targetIdx = queue.indexOfFirst { it.id == current.id }
-        if (targetIdx < 0) return
+        val rawTargetIdx = queue.indexOfFirst { it.id == current.id }
+        if (rawTargetIdx < 0) return
 
-        activeQueue = queue
-        val before = queue.subList(0, targetIdx)
-        val after = queue.subList(targetIdx + 1, queue.size)
+        val (windowedQueue, targetIdx) = windowQueueAround(queue, rawTargetIdx)
+        activeQueue = windowedQueue
+        val before = windowedQueue.subList(0, targetIdx)
+        val after = windowedQueue.subList(targetIdx + 1, windowedQueue.size)
 
         applicationScope.launch(dispatchers.main) {
             val controller = _player.value as? MediaController ?: return@launch
@@ -547,6 +606,11 @@ class Media3PlaybackController(
         activeQueue = listOf(syntheticVideo)
         activeVaultItem = vaultItem
 
+        _playbackProgress.value = PlaybackProgressState(
+            positionMs = 0L,
+            bufferedPositionMs = 0L,
+            durationMs = vaultItem.durationMs,
+        )
         _playbackState.update {
             it.copy(
                 currentVideo = syntheticVideo,
@@ -593,6 +657,11 @@ class Media3PlaybackController(
         activeVaultItem = null
         activeStreamHeaders.set(entry.playbackHeaders)
 
+        _playbackProgress.value = PlaybackProgressState(
+            positionMs = 0L,
+            bufferedPositionMs = 0L,
+            durationMs = 0L,
+        )
         _playbackState.update {
             it.copy(
                 currentVideo = null,
@@ -686,7 +755,17 @@ class Media3PlaybackController(
 
     override fun togglePlayPause() {
         applicationScope.launch(dispatchers.main) {
-            val controller = _player.value ?: return@launch
+            val controller = (_player.value as? MediaController)?.takeIf { it.isConnected }
+            if (controller == null) {
+                // Gracefully recover if Android reclaimed the idle playback service after hours paused
+                val state = _playbackState.value
+                when {
+                    state.currentVideo != null && !state.isVaultPlayback -> openLocalVideo(state.currentVideo, activeQueue)
+                    state.activeStream != null -> openStream(state.activeStream)
+                    activeVaultItem != null -> activeVaultItem?.let { openVaultVideo(it) }
+                }
+                return@launch
+            }
             if (controller.playbackState == Player.STATE_ENDED) {
                 controller.seekTo(0L)
                 controller.play()
@@ -706,9 +785,11 @@ class Media3PlaybackController(
             val controller = _player.value ?: return@launch
             if (!controller.isCurrentMediaItemSeekable && _playbackState.value.currentVideo == null) return@launch
             val duration = controller.duration.takeIf { it != C.TIME_UNSET && it > 0L }
+                ?: _playbackProgress.value.durationMs.takeIf { it > 0L }
                 ?: _playbackState.value.durationMs
             val target = PlaybackResumePolicy.clampSeekTarget(0L, positionMs, duration)
             controller.seekTo(target)
+            _playbackProgress.update { it.copy(positionMs = target, durationMs = duration) }
             _playbackState.update { it.copy(positionMs = target) }
             persistCurrentPositionNow()
         }
@@ -719,9 +800,11 @@ class Media3PlaybackController(
             val controller = _player.value ?: return@launch
             val current = controller.currentPosition.coerceAtLeast(0L)
             val duration = controller.duration.takeIf { it != C.TIME_UNSET && it > 0L }
+                ?: _playbackProgress.value.durationMs.takeIf { it > 0L }
                 ?: _playbackState.value.durationMs
             val target = PlaybackResumePolicy.clampSeekTarget(current, deltaMs, duration)
             controller.seekTo(target)
+            _playbackProgress.update { it.copy(positionMs = target, durationMs = duration) }
             _playbackState.update { it.copy(positionMs = target) }
             persistCurrentPositionNow()
         }
@@ -1096,6 +1179,7 @@ class Media3PlaybackController(
             stop()
             clearMediaItems()
         }
+        _playbackProgress.value = PlaybackProgressState()
         _playbackState.update {
             ActivePlaybackState()
         }
@@ -1109,33 +1193,50 @@ class Media3PlaybackController(
                 if (controller != null && controller.isPlaying) {
                     val pos = controller.currentPosition.coerceAtLeast(0L)
                     val buffered = controller.bufferedPosition.coerceAtLeast(0L)
-                    val isLive = _playbackState.value.activeStream != null && controller.isCurrentMediaItemLive
+                    val currentState = _playbackState.value
+                    val isLive = currentState.activeStream != null && controller.isCurrentMediaItemLive
                     val dur = if (isLive) {
                         0L
                     } else {
                         controller.duration.takeIf { it != C.TIME_UNSET && it > 0L }
-                            ?: _playbackState.value.durationMs
+                            ?: _playbackProgress.value.durationMs.takeIf { it > 0L }
+                            ?: currentState.durationMs
                     }
-                    _playbackState.update { state ->
-                        if (state.positionMs != pos || state.durationMs != dur || state.bufferedPositionMs != buffered || state.isLiveStream != isLive) {
+
+                    // Update ONLY the isolated progress flow on periodic ticks so PlayerScreen,
+                    // NavHost, and Library screens never recompose on every timestamp tick.
+                    val prevProgress = _playbackProgress.value
+                    if (prevProgress.positionMs != pos || prevProgress.bufferedPositionMs != buffered || prevProgress.durationMs != dur) {
+                        _playbackProgress.value = PlaybackProgressState(
+                            positionMs = pos,
+                            bufferedPositionMs = buffered,
+                            durationMs = dur,
+                        )
+                    }
+
+                    // Only touch ActivePlaybackState if structural live/duration state changed
+                    if (currentState.isLiveStream != isLive || (dur > 0L && currentState.durationMs != dur)) {
+                        _playbackState.update { state ->
                             state.copy(
-                                positionMs = pos,
-                                bufferedPositionMs = buffered,
                                 durationMs = dur,
                                 isLiveStream = isLive,
                                 isSeekable = if (state.currentVideo != null) true else (!isLive && controller.isCurrentMediaItemSeekable),
                             )
-                        } else {
-                            state
                         }
                     }
+
                     updateExternalSubtitleForPosition(pos)
                     val now = System.currentTimeMillis()
                     if (now - lastPersistedAtWallMs >= PERIODIC_PERSIST_INTERVAL_MS) {
                         persistCurrentPositionNow()
                     }
                 }
-                delay(POSITION_POLL_INTERVAL_MS)
+                val intervalMs = if (usingExternalSubtitle) {
+                    POSITION_POLL_SUBTITLE_INTERVAL_MS
+                } else {
+                    POSITION_POLL_INTERVAL_MS
+                }
+                delay(intervalMs)
             }
         }
     }
@@ -1160,8 +1261,10 @@ class Media3PlaybackController(
 
     companion object {
         private const val TAG = "VidGlassPlayback"
-        private const val POSITION_POLL_INTERVAL_MS = 250L
-        private const val PERIODIC_PERSIST_INTERVAL_MS = 3_000L
+        private const val POSITION_POLL_INTERVAL_MS = 500L
+        private const val POSITION_POLL_SUBTITLE_INTERVAL_MS = 250L
+        private const val PERIODIC_PERSIST_INTERVAL_MS = 10_000L
+        private const val MAX_BINDER_QUEUE_SIZE = 100
         private const val MAX_SUBTITLE_BYTES = 5 * 1024 * 1024
     }
 }

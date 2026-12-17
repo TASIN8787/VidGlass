@@ -41,9 +41,8 @@ Commands executed:
 | Kotlin Debug & Release Compile | **PASS** | 0 errors, 0 compiler warnings |
 | Android Lint (`lintDebug`) | **PASS** | **0 errors**, 22 informational warnings (newer dependency version notices & KTX `.toUri()` hints) |
 | Release Vital Lint (`lintVitalRelease`) | **PASS** | 0 fatal/vital issues |
-| R8 Minification & Resource Shrinking (`minifyReleaseWithR8`) | **PASS** | `app-release-unsigned.apk` = **3.64 MB** (`3,812,101 bytes`) |
-| Debug Build (`assembleDebug`) | **PASS** | `app-debug.apk` = **26.43 MB** (`27,714,960 bytes`) |
-| Manifest & `aapt2 dump badging` Audit | **PASS** | `com.vidglass.app` v1.1.0 (`versionCode=3`), `targetSdk=36`, zero `MANAGE_EXTERNAL_STORAGE`, zero `READ_MEDIA_IMAGES`, `VidGlassPlaybackService` `exported="false"` |
+| R8 Minification & Signed Release Build (`assembleRelease`) | **PASS** | `app-release.apk` = **3.74 MB** (`3,916,993 bytes`), v2+v3 4096-bit RSA verified via `apksigner`, `debuggable = false` |
+| Manifest & `aapt2 dump badging` Audit | **PASS** | `com.vidglass.app` v1.2.0 (`versionCode=4`), `targetSdk=36`, non-debuggable, zero `MANAGE_EXTERNAL_STORAGE`, zero `READ_MEDIA_IMAGES`, `VidGlassPlaybackService` `exported="false"` |
 | Production Fake-Data Check | **PASS** | Zero preview/sample/stub repositories in `app/src/main` |
 
 ---
@@ -64,7 +63,7 @@ All live runtime checks below were executed on the `Pixel_9_API_36` AVD with rea
 | **Direct & Public Web Streams** | Cleartext HTTP blocked; DNS error + Retry; HTTPS MP4; Apple HLS (`master.m3u8`); **Dailymotion (`dailymotion.com/video/xby9nze`)** including vertical fullscreen; **Internet Archive (`archive.org/details/BigBuckBunny_124`)** | **PASS** | Both Dailymotion (720p vertical HLS) & Archive.org (Big Buck Bunny MP4) resolved off-main-thread and played live decoded frames smoothly; Room v4 persists canonical URLs only; **0 secret token/cookie leaks** in `logcat` or `vidglass.db` |
 | **Playback Tools, Subtitles & PiP** | 1.50x speed, 16:9 crop, embedded HLS subtitles (Large Yellow), PiP (`mode=pinned`), Controls Lock, PiP restore | **PASS** | Subtitles render in Player and inside floating Android PiP window; seamless restore at `02:26 / 10:00` |
 | **Settings & Gestures** | Clear Cache (`42 KB -> 0 B`), vertical right drag volume HUD (`333% • +10.4 dB`), SAF management | **PASS** | Cache cleared without touching `/sdcard/Movies/*.mp4`; Settings persisted across cold launch |
-| **StrictMode & Memory** | Full stress loop with debug `StrictMode` enabled (`ThreadPolicy` + `VmPolicy`) | **PASS** | **0 `StrictMode` violations**; Warm resume `292 ms`; `TOTAL PSS: 142.4 MB`, `Java Heap: 21.2 MB`, `Activities: 1`, `ViewRootImpl: 1` |
+| **Production R8 Release & Marathon Stability** | Install signed `VidGlass-v1.2.0.apk` (`com.vidglass.app`), cold launch, Library, Settings (`Haptic Feedback` + `v1.2.0`), live Dailymotion HLS, 373% Radial Dial, Playback Tools | **PASS** | Cold start `1.37s`; **`TOTAL PSS: 53.7 MB`**, `Java Heap: 17.3 MB`, `Native Heap: 16.5 MB`, `Activities: 1`, `ViewRootImpl: 1`; **0 crashes** under full R8 minification |
 | **Launcher Icon & Branding** | Pixel App Drawer inspection after `installDebug` | **PASS** | Custom obsidian charcoal + frosted amber glass play adaptive icon rendered cleanly |
 
 ---

@@ -51,6 +51,7 @@ import androidx.compose.material3.RadioButtonDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -69,6 +70,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.vidglass.app.BuildConfig
 import com.vidglass.app.core.designsystem.VidGlassTheme
+import com.vidglass.app.core.designsystem.rememberVidGlassHaptics
 import com.vidglass.app.core.designsystem.components.AmbientGlowPlacement
 import com.vidglass.app.core.designsystem.components.GlassBackground
 import com.vidglass.app.core.designsystem.components.GlassBadge
@@ -117,6 +119,18 @@ fun PrivateVaultScreen(
     val colors = VidGlassTheme.colors
     val spacing = VidGlassTheme.spacing
     val context = LocalContext.current
+    val haptics = rememberVidGlassHaptics()
+
+    LaunchedEffect(vaultState.errorMessage) {
+        if (!vaultState.errorMessage.isNullOrBlank()) {
+            haptics.reject()
+        }
+    }
+    LaunchedEffect(vaultState.isUnlocked) {
+        if (vaultState.isUnlocked) {
+            haptics.confirm()
+        }
+    }
 
     // Prevent screenshots / recents previews on release builds while Private Vault is unlocked
     DisposableEffect(vaultState.isUnlocked) {

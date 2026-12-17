@@ -15,6 +15,7 @@ import com.vidglass.app.domain.model.EqPreset
 import com.vidglass.app.domain.model.FolderSummary
 import com.vidglass.app.domain.model.NetworkBufferProfile
 import com.vidglass.app.domain.model.PermissionState
+import com.vidglass.app.domain.model.PlaybackProgressState
 import com.vidglass.app.domain.model.PlaybackToolsState
 import com.vidglass.app.domain.model.PlaylistSummary
 import com.vidglass.app.domain.model.ScanState
@@ -393,6 +394,14 @@ class Stage2PlaybackSessionGateway(
 
     override val playbackState: StateFlow<ActivePlaybackState> = _playbackState.asStateFlow()
 
+    private val _playbackProgress = MutableStateFlow(
+        PlaybackProgressState(
+            positionMs = initialVideo?.lastPositionMs ?: 0L,
+            durationMs = initialVideo?.durationMs ?: 0L,
+        ),
+    )
+    override val playbackProgress: StateFlow<PlaybackProgressState> = _playbackProgress.asStateFlow()
+
     private val _audioDspState = MutableStateFlow(AudioDspState())
     override val audioDspState: StateFlow<AudioDspState> = _audioDspState.asStateFlow()
 
@@ -652,6 +661,10 @@ class Stage2SettingsGateway : SettingsGateway {
 
     override fun setGestureControlsEnabled(enabled: Boolean) {
         _settingsState.update { it.copy(gestureControlsEnabled = enabled) }
+    }
+
+    override fun setHapticsEnabled(enabled: Boolean) {
+        _settingsState.update { it.copy(hapticsEnabled = enabled) }
     }
 
     override fun clearThumbnailCache() {

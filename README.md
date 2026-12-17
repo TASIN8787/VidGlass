@@ -18,7 +18,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/TASIN8787/VidGlass/releases/latest"><strong>⬇ Download APK for Android Testing</strong></a>
+  <a href="https://github.com/TASIN8787/VidGlass/releases/latest"><strong>⬇ Download VidGlass v1.2.0 APK (Android 8.0+)</strong></a>
   &nbsp;•&nbsp;
   <a href="#live-8-screen-showcase">Screenshots</a>
   &nbsp;•&nbsp;
@@ -39,14 +39,13 @@
 
 ---
 
-## Download & Install on Physical Android Devices
+## Download & Install on Android Devices
 
-Grab the latest test build from [**GitHub Releases (v1.1.0)**](https://github.com/TASIN8787/VidGlass/releases/latest):
+Grab the latest signed production release from [**GitHub Releases (v1.2.0)**](https://github.com/TASIN8787/VidGlass/releases/latest):
 
-| APK Artifact | Size | Ready to Install? | Best For |
-|---|---:|---|---|
-| **`VidGlass-v1.1.0-debug-test.apk`** | `26.43 MB` | **Yes (debug-signed)** | **Immediate physical Android 8.0+ device testing** (installs cleanly over `v1.0.x`; enable *Install unknown apps* and tap to install, or `adb install -r`) |
-| **`VidGlass-v1.1.0-release-unsigned.apk`** | `3.64 MB` | Unsigned (R8-minified) | Developers signing a production release with their own keystore (`apksigner`) |
+| APK Artifact | Package ID | Size | Build Type | Notes |
+|---|---|---:|---|---|
+| **`VidGlass-v1.2.0.apk`** | `com.vidglass.app` | `3.74 MB` | **Production Release (Signed, R8-minified, non-debuggable)** | **Recommended for all Android 8.0+ devices.** Enable *Install unknown apps* and tap to install. *(If you previously installed an older `v1.0.x`/`v1.1.0` debug-test build, you can uninstall the older test build after installing `v1.2.0`.)* |
 
 ---
 
@@ -78,6 +77,8 @@ All screens below were captured directly from the live VidGlass build running on
 
 ## Core Highlights
 
+- **Tactile Haptics & Spring Micro-Interactions:** Native SDK-aware Android haptics (`VidGlassHaptics` with watch-crown detents at `0% / 100% / 200% / 300% / 400%` volume, `0 dB` EQ center notch, `0.0s` subtitle sync, directional switch clicks, and double-tap skip pulses, toggleable in Settings), GPU-only spring press scaling, active slider thumb halos, buffered stream progress track, and animated gesture HUD pills.
+- **Marathon Multi-Hour Smoothness:** Production R8-minified release build (`3.74 MB`, ~`54 MB` PSS), isolated `PlaybackProgressState` (zero full-tree recompositions during fullscreen viewing), `250 ms` debounced DataStore DSP writes, cached GPU glow shaders (`drawWithCache`), 100-item Binder-safe queue windowing, automatic `MediaController` reconnect after long idle pauses, `320×200` Coil video thumbnails, and aggressive `onTrimMemory` cache trimming.
 - **Scoped Storage Compliant & Single-Scan Per Launch:** Requests only video permissions (`READ_MEDIA_VIDEO` + `READ_MEDIA_VISUAL_USER_SELECTED` on Android 14+, `READ_EXTERNAL_STORAGE` with `maxSdkVersion="32"` on Android 8–12) plus optional SAF **Pick Folder** — never `MANAGE_EXTERNAL_STORAGE`. Runs strictly **one automatic scan per cold app process launch**.
 - **Single Media3 Engine (`MediaSessionService`):** One `ExoPlayer` instance survives recomposition, navigation, orientation changes, and Picture-in-Picture with `±10s` skips, playback resume, non-stretching aspect modes, hardware/software decoder telemetry, and viewport touch gestures.
 - **Responsive Scrub Preview Engine:** Hardware-downscaled `MediaMetadataRetriever.getScaledFrameAtTime` (`OPTION_CLOSEST_SYNC`, `<= 240px` `RGB_565`) with a 6 MB RAM + 32 MB disk LRU cache (disabled on Private Vault), `75 ms` decode pacing, OOM/error circuit breaker, and aspect-adaptive vertical/landscape preview cards.
@@ -121,7 +122,7 @@ $env:ANDROID_HOME = "$env:LOCALAPPDATA\Android\Sdk"
 # Install Debug APK directly onto connected Android device/emulator
 .\gradlew.bat installDebug --console=plain
 
-# Build unsigned R8-minified Release APK (com.vidglass.app, ~3.64 MB)
+# Build Production Release APK (signed automatically if gitignored keystore.properties is present)
 .\gradlew.bat assembleRelease --console=plain
 ```
 

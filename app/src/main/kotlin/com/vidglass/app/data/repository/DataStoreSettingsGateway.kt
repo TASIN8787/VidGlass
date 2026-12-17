@@ -33,6 +33,7 @@ class DataStoreSettingsGateway(
                 networkBufferProfile = prefs.networkBufferProfile,
                 thumbnailCacheBytes = 0L,
                 gestureControlsEnabled = prefs.gestureControlsEnabled,
+                hapticsEnabled = prefs.hapticsEnabled,
                 lastScanEpochMs = prefs.lastScanEpochMs,
                 safFolders = prefs.safFolderUris.sorted(),
             )
@@ -76,6 +77,12 @@ class DataStoreSettingsGateway(
     override fun setGestureControlsEnabled(enabled: Boolean) {
         applicationScope.launch(dispatchers.io) {
             settingsDataStore.setGestureControlsEnabled(enabled)
+        }
+    }
+
+    override fun setHapticsEnabled(enabled: Boolean) {
+        applicationScope.launch(dispatchers.io) {
+            settingsDataStore.setHapticsEnabled(enabled)
         }
     }
 

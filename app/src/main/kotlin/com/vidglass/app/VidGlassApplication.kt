@@ -7,6 +7,7 @@ import coil3.ImageLoader
 import coil3.SingletonImageLoader
 import coil3.disk.DiskCache
 import coil3.memory.MemoryCache
+import coil3.request.crossfade
 import coil3.video.VideoFrameDecoder
 import com.vidglass.app.core.media.ThumbnailCacheManager
 import com.vidglass.app.di.AppContainer
@@ -27,8 +28,12 @@ class VidGlassApplication : Application(), SingletonImageLoader.Factory {
     @Suppress("DEPRECATION")
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
-        if (::appContainer.isInitialized && level >= TRIM_MEMORY_RUNNING_LOW) {
+        if (!::appContainer.isInitialized) return
+        if (level >= TRIM_MEMORY_RUNNING_MODERATE) {
             appContainer.scrubPreviewCache.clearMemory()
+        }
+        if (level >= TRIM_MEMORY_RUNNING_LOW || level >= TRIM_MEMORY_BACKGROUND) {
+            runCatching { SingletonImageLoader.get(this).memoryCache?.clear() }
         }
     }
 
@@ -36,6 +41,7 @@ class VidGlassApplication : Application(), SingletonImageLoader.Factory {
         super.onLowMemory()
         if (::appContainer.isInitialized) {
             appContainer.scrubPreviewCache.clearMemory()
+            runCatching { SingletonImageLoader.get(this).memoryCache?.clear() }
         }
     }
 
@@ -76,6 +82,7 @@ class VidGlassApplication : Application(), SingletonImageLoader.Factory {
             .components {
                 add(VideoFrameDecoder.Factory())
             }
+            .crossfade(160)
             .build()
     }
 }

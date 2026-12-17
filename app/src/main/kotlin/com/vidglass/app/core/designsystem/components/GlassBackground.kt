@@ -6,7 +6,7 @@ import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -30,7 +30,7 @@ fun GlassBackground(
         modifier = modifier
             .fillMaxSize()
             .background(colors.canvas)
-            .drawBehind {
+            .drawWithCache {
                 val glowCenter = when (glowPlacement) {
                     AmbientGlowPlacement.TopCenter -> Offset(size.width * 0.5f, size.height * 0.20f)
                     AmbientGlowPlacement.TopRight -> Offset(size.width * 0.85f, size.height * 0.14f)
@@ -42,26 +42,29 @@ fun GlassBackground(
                     AmbientGlowPlacement.Center -> size.minDimension * 0.92f
                     AmbientGlowPlacement.TopRight -> size.minDimension * 0.85f
                     AmbientGlowPlacement.Subtle -> size.minDimension * 0.72f
-                }
+                }.coerceAtLeast(1f)
                 val primaryAlpha = when (glowPlacement) {
                     AmbientGlowPlacement.TopCenter -> 0.24f
                     AmbientGlowPlacement.Center -> 0.22f
                     AmbientGlowPlacement.TopRight -> 0.18f
                     AmbientGlowPlacement.Subtle -> 0.11f
                 }
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        colors = listOf(
-                            colors.accentAmber.copy(alpha = primaryAlpha),
-                            colors.accentCopper.copy(alpha = primaryAlpha * 0.42f),
-                            Color.Transparent,
-                        ),
-                        center = glowCenter,
-                        radius = glowRadius,
+                val glowBrush = Brush.radialGradient(
+                    colors = listOf(
+                        colors.accentAmber.copy(alpha = primaryAlpha),
+                        colors.accentCopper.copy(alpha = primaryAlpha * 0.42f),
+                        Color.Transparent,
                     ),
                     center = glowCenter,
                     radius = glowRadius,
                 )
+                onDrawBehind {
+                    drawCircle(
+                        brush = glowBrush,
+                        center = glowCenter,
+                        radius = glowRadius,
+                    )
+                }
             },
         content = content,
     )

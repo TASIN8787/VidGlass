@@ -224,6 +224,7 @@ class ScrubPreviewEngine(
         _state.update {
             it.copy(
                 isScrubbing = false,
+                previewBitmap = null,
                 isFrameLoading = false,
             )
         }

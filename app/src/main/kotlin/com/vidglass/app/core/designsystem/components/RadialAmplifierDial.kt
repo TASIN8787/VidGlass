@@ -1,6 +1,8 @@
 package com.vidglass.app.core.designsystem.components
 
-import androidx.compose.foundation.Canvas
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
@@ -13,12 +15,14 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
@@ -34,9 +38,11 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.vidglass.app.core.designsystem.VidGlassTheme
+import com.vidglass.app.core.designsystem.rememberVidGlassHaptics
 import com.vidglass.app.domain.model.AudioGainLimits
 import kotlin.math.PI
 import kotlin.math.atan2
@@ -46,6 +52,7 @@ import kotlin.math.sin
 
 private const val DIAL_START_ANGLE = 135f
 private const val DIAL_SWEEP_ANGLE = 270f
+private val DIAL_DETENTS = setOf(0, 100, 200, 300, 400)
 
 @Composable
 fun RadialAmplifierDial(
@@ -56,11 +63,19 @@ fun RadialAmplifierDial(
     size: Dp = 246.dp,
 ) {
     val colors = VidGlassTheme.colors
+    val haptics = rememberVidGlassHaptics()
     val currentMax by rememberUpdatedState(maxPercent.coerceIn(AudioGainLimits.NORMAL_PERCENT, AudioGainLimits.MAX_PERCENT))
     val currentOnChange by rememberUpdatedState(onPercentChange)
     val clampedPercent = percent.coerceIn(AudioGainLimits.MIN_PERCENT, currentMax)
     val normalized = clampedPercent / AudioGainLimits.MAX_PERCENT.toFloat()
-    var canvasCenter by remember { mutableStateOf(Offset.Zero) }
+
+    var isActivelyDragging by remember { mutableStateOf(false) }
+    var lastHapticPercent by remember { mutableIntStateOf(clampedPercent) }
+    val thumbGlowScale by animateFloatAsState(
+        targetValue = if (isActivelyDragging) 1.35f else 1f,
+        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessHigh),
+        label = "dialThumbGlow",
+    )
 
     val tierLabel = when {
         clampedPercent == 0 -> "MUTED"
@@ -77,9 +92,26 @@ fun RadialAmplifierDial(
         else -> Color(0xFFFF6B35)
     }
 
-    fun updateFromPointer(pos: Offset) {
-        val dx = pos.x - canvasCenter.x
-        val dy = pos.y - canvasCenter.y
+    fun emitDialHaptics(targetPercent: Int, isTap: Boolean) {
+        if (targetPercent == lastHapticPercent && !isTap) return
+        val crossedDetent = DIAL_DETENTS.firstOrNull { d ->
+            targetPercent == d ||
+                (lastHapticPercent < d && targetPercent > d) ||
+                (lastHapticPercent > d && targetPercent < d)
+        }
+        when {
+            isTap -> if (targetPercent in DIAL_DETENTS) haptics.detent() else haptics.tap()
+            crossedDetent != null -> haptics.detent()
+            targetPercent / 10 != lastHapticPercent / 10 -> haptics.tick()
+        }
+        lastHapticPercent = targetPercent
+    }
+
+    fun updateFromPointer(pos: Offset, boxSize: IntSize, isTap: Boolean) {
+        val centerX = boxSize.width / 2f
+        val centerY = boxSize.height / 2f
+        val dx = pos.x - centerX
+        val dy = pos.y - centerY
         val rawDeg = Math.toDegrees(atan2(dy.toDouble(), dx.toDouble())).toFloat()
         val normalizedDeg = (rawDeg + 360f) % 360f
         // Map angle starting at 135deg clockwise through 270deg sweep to 45deg
@@ -92,6 +124,7 @@ fun RadialAmplifierDial(
         val targetPercent = ((clampedSweep / DIAL_SWEEP_ANGLE) * AudioGainLimits.MAX_PERCENT)
             .roundToInt()
             .coerceIn(AudioGainLimits.MIN_PERCENT, currentMax)
+        emitDialHaptics(targetPercent, isTap = isTap)
         currentOnChange(targetPercent)
     }
 
@@ -111,133 +144,161 @@ fun RadialAmplifierDial(
                 }
             }
             .pointerInput(Unit) {
-                detectTapGestures { offset -> updateFromPointer(offset) }
+                detectTapGestures { offset ->
+                    updateFromPointer(offset, this.size, isTap = true)
+                }
             }
             .pointerInput(Unit) {
-                detectDragGestures { change, _ ->
+                detectDragGestures(
+                    onDragStart = { startOffset ->
+                        isActivelyDragging = true
+                        haptics.gestureStart()
+                        updateFromPointer(startOffset, this.size, isTap = false)
+                    },
+                    onDragEnd = {
+                        isActivelyDragging = false
+                        haptics.gestureEnd()
+                    },
+                    onDragCancel = {
+                        isActivelyDragging = false
+                    },
+                ) { change, _ ->
                     change.consume()
-                    updateFromPointer(change.position)
+                    updateFromPointer(change.position, this.size, isTap = false)
                 }
-            },
-    ) {
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            val strokePx = 18.dp.toPx()
-            val inset = strokePx + 14.dp.toPx()
-            val arcSize = Size(this.size.width - inset * 2f, this.size.height - inset * 2f)
-            val topLeft = Offset(inset, inset)
-            canvasCenter = Offset(this.size.width / 2f, this.size.height / 2f)
-            val outerRadius = arcSize.width / 2f
-
-            // Ambient warm center halo
-            if (clampedPercent > 100) {
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        colors = listOf(
-                            colors.accentAmber.copy(alpha = 0.20f * normalized),
-                            Color.Transparent,
-                        ),
-                        center = canvasCenter,
-                        radius = outerRadius * 1.15f,
-                    ),
-                    center = canvasCenter,
-                    radius = outerRadius * 1.15f,
-                )
             }
+            .drawWithCache {
+                val strokePx = 18.dp.toPx()
+                val inset = strokePx + 14.dp.toPx()
+                val arcSize = Size(this.size.width - inset * 2f, this.size.height - inset * 2f)
+                val topLeft = Offset(inset, inset)
+                val center = Offset(this.size.width / 2f, this.size.height / 2f)
+                val outerRadius = arcSize.width / 2f
+                val innerDiscRadius = outerRadius - strokePx * 0.95f
 
-            // Inner dark glass core disc
-            drawCircle(
-                brush = Brush.verticalGradient(
+                val innerCoreBrush = Brush.verticalGradient(
                     colors = listOf(Color(0xFF22232B), Color(0xFF121318)),
-                ),
-                radius = outerRadius - strokePx * 0.95f,
-                center = canvasCenter,
-            )
-            drawCircle(
-                color = Color.White.copy(alpha = 0.10f),
-                radius = outerRadius - strokePx * 0.95f,
-                center = canvasCenter,
-                style = Stroke(width = 1.dp.toPx()),
-            )
-
-            // Inactive base track
-            drawArc(
-                color = Color.White.copy(alpha = 0.10f),
-                startAngle = DIAL_START_ANGLE,
-                sweepAngle = DIAL_SWEEP_ANGLE,
-                useCenter = false,
-                topLeft = topLeft,
-                size = arcSize,
-                style = Stroke(width = strokePx, cap = StrokeCap.Round),
-            )
-
-            // Active glowing progress sweep (offset by -12deg so StrokeCap.Round never bleeds into 1.0 red stop)
-            val activeSweep = normalized * DIAL_SWEEP_ANGLE
-            if (activeSweep > 0.5f) {
-                val capGuardDeg = 12f
-                rotate(degrees = DIAL_START_ANGLE - capGuardDeg, pivot = canvasCenter) {
-                    drawArc(
-                        brush = Brush.sweepGradient(
-                            0.0f to Color(0xFFE5E7EB),
-                            0.04f to Color(0xFFE5E7EB),
-                            0.23f to colors.accentAmberBright,
-                            0.45f to colors.accentAmber,
-                            0.63f to Color(0xFFFF5A1F),
-                            0.79f to colors.boostDanger,
-                            0.94f to colors.boostDanger,
-                            1.0f to Color(0xFFE5E7EB),
-                            center = canvasCenter,
+                )
+                val activeSweepBrush = Brush.sweepGradient(
+                    0.0f to Color(0xFFE5E7EB),
+                    0.04f to Color(0xFFE5E7EB),
+                    0.23f to colors.accentAmberBright,
+                    0.45f to colors.accentAmber,
+                    0.63f to Color(0xFFFF5A1F),
+                    0.79f to colors.boostDanger,
+                    0.94f to colors.boostDanger,
+                    1.0f to Color(0xFFE5E7EB),
+                    center = center,
+                )
+                val haloBrush = Brush.radialGradient(
+                    colors = listOf(colors.accentAmber, Color.Transparent),
+                    center = center,
+                    radius = (outerRadius * 1.15f).coerceAtLeast(1f),
+                )
+                val tickGeometry = listOf(0f, 0.25f, 0.50f, 0.75f, 1.0f).mapIndexed { index, frac ->
+                    val angleRad = (DIAL_START_ANGLE + frac * DIAL_SWEEP_ANGLE) * PI / 180.0
+                    val innerR = outerRadius + strokePx * 0.62f
+                    val outerR = innerR + if (index == 1) 8.dp.toPx() else 5.dp.toPx()
+                    Triple(
+                        Offset(
+                            center.x + (innerR * cos(angleRad)).toFloat(),
+                            center.y + (innerR * sin(angleRad)).toFloat(),
                         ),
-                        startAngle = capGuardDeg,
-                        sweepAngle = activeSweep,
+                        Offset(
+                            center.x + (outerR * cos(angleRad)).toFloat(),
+                            center.y + (outerR * sin(angleRad)).toFloat(),
+                        ),
+                        index == 1,
+                    )
+                }
+                val trackStroke = Stroke(width = strokePx, cap = StrokeCap.Round)
+                val discBorderStroke = Stroke(width = 1.dp.toPx())
+                val tickNormalWidth = 2.5.dp.toPx()
+                val tickMinorWidth = 1.5.dp.toPx()
+                val thumbHaloBasePx = 14.dp.toPx()
+                val thumbCorePx = 8.dp.toPx()
+
+                onDrawBehind {
+                    if (clampedPercent > 100) {
+                        drawCircle(
+                            brush = haloBrush,
+                            alpha = (0.20f * normalized).coerceIn(0f, 0.24f),
+                            center = center,
+                            radius = outerRadius * 1.15f,
+                        )
+                    }
+
+                    // Inner dark glass core disc
+                    drawCircle(
+                        brush = innerCoreBrush,
+                        radius = innerDiscRadius,
+                        center = center,
+                    )
+                    drawCircle(
+                        color = Color.White.copy(alpha = 0.10f),
+                        radius = innerDiscRadius,
+                        center = center,
+                        style = discBorderStroke,
+                    )
+
+                    // Inactive base track
+                    drawArc(
+                        color = Color.White.copy(alpha = 0.10f),
+                        startAngle = DIAL_START_ANGLE,
+                        sweepAngle = DIAL_SWEEP_ANGLE,
                         useCenter = false,
                         topLeft = topLeft,
                         size = arcSize,
-                        style = Stroke(width = strokePx, cap = StrokeCap.Round),
+                        style = trackStroke,
+                    )
+
+                    // Active glowing progress sweep (offset by -12deg so StrokeCap.Round never bleeds into 1.0 red stop)
+                    val activeSweep = normalized * DIAL_SWEEP_ANGLE
+                    if (activeSweep > 0.5f) {
+                        val capGuardDeg = 12f
+                        rotate(degrees = DIAL_START_ANGLE - capGuardDeg, pivot = center) {
+                            drawArc(
+                                brush = activeSweepBrush,
+                                startAngle = capGuardDeg,
+                                sweepAngle = activeSweep,
+                                useCenter = false,
+                                topLeft = topLeft,
+                                size = arcSize,
+                                style = trackStroke,
+                            )
+                        }
+                    }
+
+                    // Reference tick markers at 0%, 100% (Normal), 200%, 300%, 400%
+                    tickGeometry.forEach { (start, end, isNormalTick) ->
+                        drawLine(
+                            color = if (isNormalTick) colors.successGreen else Color.White.copy(alpha = 0.35f),
+                            start = start,
+                            end = end,
+                            strokeWidth = if (isNormalTick) tickNormalWidth else tickMinorWidth,
+                            cap = StrokeCap.Round,
+                        )
+                    }
+
+                    // Thumb knob at active angle
+                    val thumbAngleRad = (DIAL_START_ANGLE + activeSweep) * PI / 180.0
+                    val thumbCenter = Offset(
+                        center.x + (outerRadius * cos(thumbAngleRad)).toFloat(),
+                        center.y + (outerRadius * sin(thumbAngleRad)).toFloat(),
+                    )
+                    drawCircle(
+                        color = colors.accentAmber.copy(alpha = if (isActivelyDragging) 0.52f else 0.40f),
+                        radius = thumbHaloBasePx * thumbGlowScale,
+                        center = thumbCenter,
+                    )
+                    drawCircle(
+                        color = Color.White,
+                        radius = if (isActivelyDragging) thumbCorePx * 1.12f else thumbCorePx,
+                        center = thumbCenter,
                     )
                 }
-            }
-
-            // Reference tick markers at 0%, 100% (Normal), 200%, 300%, 400%
-            val tickMarks = listOf(0f, 0.25f, 0.50f, 0.75f, 1.0f)
-            tickMarks.forEachIndexed { index, frac ->
-                val angleRad = (DIAL_START_ANGLE + frac * DIAL_SWEEP_ANGLE) * PI / 180.0
-                val innerR = outerRadius + strokePx * 0.62f
-                val outerR = innerR + if (index == 1) 8.dp.toPx() else 5.dp.toPx()
-                val start = Offset(
-                    canvasCenter.x + (innerR * cos(angleRad)).toFloat(),
-                    canvasCenter.y + (innerR * sin(angleRad)).toFloat(),
-                )
-                val end = Offset(
-                    canvasCenter.x + (outerR * cos(angleRad)).toFloat(),
-                    canvasCenter.y + (outerR * sin(angleRad)).toFloat(),
-                )
-                drawLine(
-                    color = if (index == 1) colors.successGreen else Color.White.copy(alpha = 0.35f),
-                    start = start,
-                    end = end,
-                    strokeWidth = if (index == 1) 2.5.dp.toPx() else 1.5.dp.toPx(),
-                    cap = StrokeCap.Round,
-                )
-            }
-
-            // Thumb knob at active angle
-            val thumbAngleRad = (DIAL_START_ANGLE + activeSweep) * PI / 180.0
-            val thumbCenter = Offset(
-                canvasCenter.x + (outerRadius * cos(thumbAngleRad)).toFloat(),
-                canvasCenter.y + (outerRadius * sin(thumbAngleRad)).toFloat(),
-            )
-            drawCircle(
-                color = colors.accentAmber.copy(alpha = 0.40f),
-                radius = 14.dp.toPx(),
-                center = thumbCenter,
-            )
-            drawCircle(
-                color = Color.White,
-                radius = 8.dp.toPx(),
-                center = thumbCenter,
-            )
-        }
-
+            },
+    ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Text(
                 text = "$clampedPercent%",

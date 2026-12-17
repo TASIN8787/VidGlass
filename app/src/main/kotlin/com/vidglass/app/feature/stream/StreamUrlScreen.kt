@@ -38,6 +38,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -53,6 +54,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.vidglass.app.core.designsystem.VidGlassTheme
+import com.vidglass.app.core.designsystem.rememberVidGlassHaptics
 import com.vidglass.app.core.designsystem.components.AmbientGlowPlacement
 import com.vidglass.app.core.designsystem.components.GlassBackground
 import com.vidglass.app.core.designsystem.components.GlassBadge
@@ -86,6 +88,7 @@ fun StreamUrlScreen(
     val colors = VidGlassTheme.colors
     val spacing = VidGlassTheme.spacing
     val context = LocalContext.current
+    val haptics = rememberVidGlassHaptics()
 
     var urlInput by rememberSaveable { mutableStateOf("") }
     var saveToRecent by rememberSaveable { mutableStateOf(true) }
@@ -109,6 +112,12 @@ fun StreamUrlScreen(
 
     val activeError = errorMessage ?: streamResolutionError
 
+    LaunchedEffect(streamResolutionError) {
+        if (streamResolutionError != null) {
+            haptics.reject()
+        }
+    }
+
     fun submitUrl(candidate: String) {
         if (isResolvingStream) return
         onClearResolutionError()
@@ -119,6 +128,7 @@ fun StreamUrlScreen(
                 onPlayValidStream(result, saveToRecent)
             }
             is StreamUrlValidationResult.Invalid -> {
+                haptics.reject()
                 errorMessage = result.reason
                 httpsSuggestion = result.httpsSuggestion
             }

@@ -3,6 +3,7 @@ package com.vidglass.app.feature
 import android.content.ContentResolver
 import android.net.Uri
 import android.provider.OpenableColumns
+import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
@@ -20,6 +21,7 @@ import com.vidglass.app.domain.model.FolderSortOption
 import com.vidglass.app.domain.model.FolderSummary
 import com.vidglass.app.domain.model.NetworkBufferProfile
 import com.vidglass.app.domain.model.PermissionState
+import com.vidglass.app.domain.model.PlaybackProgressState
 import com.vidglass.app.domain.model.PlaybackToolsState
 import com.vidglass.app.domain.model.PlaylistSummary
 import com.vidglass.app.domain.model.ScanState
@@ -52,6 +54,7 @@ import kotlinx.coroutines.withContext
 import java.util.Locale
 import java.util.UUID
 
+@Immutable
 data class LibraryFilterState(
     val selectedCategory: VideoCategory = VideoCategory.All,
     val searchQuery: String = "",
@@ -156,6 +159,7 @@ class VidGlassAppViewModel(
     val recentStreams: StateFlow<List<StreamEntry>> = streamRepo.recentStreams
     val activePlayer: StateFlow<Player?> = playback.player
     val playbackState: StateFlow<ActivePlaybackState> = playback.playbackState
+    val playbackProgress: StateFlow<PlaybackProgressState> = playback.playbackProgress
     val scrubPreviewState: StateFlow<ScrubPreviewUiState> = scrubPreviewEngine.state
     val audioDspState: StateFlow<AudioDspState> = playback.audioDspState
     val playbackToolsState: StateFlow<PlaybackToolsState> = playback.playbackToolsState
@@ -488,11 +492,12 @@ class VidGlassAppViewModel(
         val sig = state.currentVideo?.thumbnailCacheKey?.takeIf { it.isNotBlank() } ?: uri
         val width = state.videoWidth.takeIf { it > 0 } ?: state.currentVideo?.width ?: 0
         val height = state.videoHeight.takeIf { it > 0 } ?: state.currentVideo?.height ?: 0
+        val durationMs = playbackProgress.value.durationMs.takeIf { it > 0L } ?: state.durationMs
         scrubPreviewEngine.onScrubPositionChanged(
             mediaUri = uri,
             mediaCacheSignature = sig,
             positionMs = positionMs,
-            durationMs = state.durationMs,
+            durationMs = durationMs,
             videoWidth = width,
             videoHeight = height,
             isSeekable = state.isSeekable,
@@ -503,7 +508,6 @@ class VidGlassAppViewModel(
     fun onScrubFinished(commitPositionMs: Long) {
         scrubPreviewEngine.endScrubbing()
         playback.seekTo(commitPositionMs)
-        refreshThumbnailCacheSize()
     }
 
     fun onScrubCancelled() {
@@ -793,6 +797,7 @@ class VidGlassAppViewModel(
     fun setSkipFilesUnder5Mb(enabled: Boolean) = settings.setSkipFilesUnder5Mb(enabled)
     fun setNetworkBufferProfile(profile: NetworkBufferProfile) = settings.setNetworkBufferProfile(profile)
     fun setGestureControlsEnabled(enabled: Boolean) = settings.setGestureControlsEnabled(enabled)
+    fun setHapticsEnabled(enabled: Boolean) = settings.setHapticsEnabled(enabled)
     fun clearThumbnailCache() {
         viewModelScope.launch {
             scrubPreviewCache.clearAll()

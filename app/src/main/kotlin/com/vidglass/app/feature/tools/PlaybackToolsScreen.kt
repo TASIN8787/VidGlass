@@ -392,6 +392,8 @@ fun PlaybackToolsScreen(
                         onSubtitleDelayChange(snapped)
                     },
                     valueRange = -1.5f..1.5f,
+                    hapticStep = 0.1f,
+                    detentValues = listOf(0f),
                     modifier = Modifier.fillMaxWidth(),
                 )
                 Spacer(modifier = Modifier.height(6.dp))

@@ -80,8 +80,10 @@ import androidx.paging.compose.itemKey
 import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
 import coil3.request.crossfade
+import coil3.size.Precision
 import coil3.video.videoFramePercent
 import com.vidglass.app.core.designsystem.VidGlassTheme
+import com.vidglass.app.core.designsystem.rememberVidGlassHaptics
 import com.vidglass.app.core.designsystem.components.AmbientGlowPlacement
 import com.vidglass.app.core.designsystem.components.AnimatedScanProgressBar
 import com.vidglass.app.core.designsystem.components.GlassBackground
@@ -1151,7 +1153,8 @@ fun VideoLibraryRowCard(
         0f
     }
 
-    val shape = RoundedCornerShape(VidGlassTheme.radii.md)
+    val haptics = rememberVidGlassHaptics()
+    val shape = remember { RoundedCornerShape(14.dp) }
     Box(
         modifier = modifier
             .fillMaxWidth()
@@ -1163,8 +1166,14 @@ fun VideoLibraryRowCard(
                 shape = shape,
             )
             .combinedClickable(
-                onClick = onClick,
-                onLongClick = onLongClick,
+                onClick = {
+                    haptics.tap()
+                    onClick()
+                },
+                onLongClick = {
+                    haptics.longPress()
+                    onLongClick()
+                },
             )
             .padding(10.dp),
     ) {
@@ -1231,7 +1240,10 @@ fun VideoLibraryRowCard(
                         modifier = Modifier
                             .size(40.dp)
                             .clip(CircleShape)
-                            .clickable(role = Role.Button, onClick = onToggleFavourite),
+                            .clickable(role = Role.Button) {
+                                haptics.tick()
+                                onToggleFavourite()
+                            },
                     ) {
                         Icon(
                             imageVector = if (video.isFavourite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
@@ -1281,7 +1293,8 @@ fun VideoLibraryGridCard(
         0f
     }
 
-    val shape = RoundedCornerShape(VidGlassTheme.radii.md)
+    val haptics = rememberVidGlassHaptics()
+    val shape = remember { RoundedCornerShape(14.dp) }
     Column(
         modifier = modifier
             .clip(shape)
@@ -1292,8 +1305,14 @@ fun VideoLibraryGridCard(
                 shape = shape,
             )
             .combinedClickable(
-                onClick = onClick,
-                onLongClick = onLongClick,
+                onClick = {
+                    haptics.tap()
+                    onClick()
+                },
+                onLongClick = {
+                    haptics.longPress()
+                    onLongClick()
+                },
             )
             .padding(8.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -1356,7 +1375,10 @@ fun VideoLibraryGridCard(
                     modifier = Modifier
                         .size(32.dp)
                         .clip(CircleShape)
-                        .clickable(role = Role.Button, onClick = onToggleFavourite),
+                        .clickable(role = Role.Button) {
+                            haptics.tick()
+                            onToggleFavourite()
+                        },
                 ) {
                     Icon(
                         imageVector = if (video.isFavourite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
@@ -1422,6 +1444,8 @@ fun VideoThumbnailPlaceholder(
             val request = remember(contentUri, cacheKey) {
                 ImageRequest.Builder(context)
                     .data(Uri.parse(contentUri))
+                    .size(320, 200)
+                    .precision(Precision.INEXACT)
                     .apply {
                         if (!cacheKey.isNullOrBlank()) {
                             memoryCacheKey(cacheKey)
@@ -1429,7 +1453,7 @@ fun VideoThumbnailPlaceholder(
                         }
                     }
                     .videoFramePercent(0.15)
-                    .crossfade(true)
+                    .crossfade(160)
                     .build()
             }
             AsyncImage(
