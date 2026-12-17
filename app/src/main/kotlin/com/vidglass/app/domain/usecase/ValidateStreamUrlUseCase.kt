@@ -12,6 +12,8 @@ sealed interface StreamUrlValidationResult {
         val suggestedTitle: String,
         val protocol: StreamProtocol,
         val containsRedactedSecrets: Boolean = false,
+        val requiresResolution: Boolean = false,
+        val detectedSourceBadge: String = protocol.badge,
     ) : StreamUrlValidationResult
 
     data class Invalid(
@@ -21,30 +23,31 @@ sealed interface StreamUrlValidationResult {
 }
 
 /**
- * Validates direct media stream URLs before passing them to Media3.
+ * Validates direct media stream URLs and public video web page links before resolution/playback.
  *
  * Security & honesty rules:
- * - Supports direct `https://` and `rtsp://` media URLs (HLS, DASH, RTSP, progressive MP4/MKV/WebM).
+ * - Supports direct `https://` and `rtsp://` streams (HLS, DASH, RTSP, progressive MP4/MKV/WebM)
+ *   as well as public, DRM-free video page links (Dailymotion, Internet Archive, Streamable,
+ *   Vimeo, PeerTube, public YouTube watch links, and standard HTML5 `<video>` / OpenGraph pages).
  * - Blocks cleartext `http://` deliberately in alignment with `network_security_config.xml`
- *   (`cleartextTrafficPermitted="false"`), offering a 1-tap HTTPS upgrade suggestion instead of
- *   weakening global transport security.
+ *   (`cleartextTrafficPermitted="false"`), offering a 1-tap HTTPS upgrade suggestion.
  * - Rejects embedded URL credentials (`user:pass@host`) and strips sensitive query parameters
  *   before storing history or displaying URLs so secrets are never persisted or logged.
- * - Rejects known website pages (no scraping, no DRM bypass).
+ * - Rejects DRM-only subscription platforms (Netflix, Prime Video, Disney+, Hulu, Max) upfront.
  */
 class ValidateStreamUrlUseCase {
 
     operator fun invoke(rawInput: String): StreamUrlValidationResult {
         val trimmed = rawInput.trim()
         if (trimmed.isEmpty()) {
-            return StreamUrlValidationResult.Invalid("Paste a direct video or stream URL to play.")
+            return StreamUrlValidationResult.Invalid("Paste a video link or stream URL to play.")
         }
         if (trimmed.any { it.isWhitespace() }) {
             return StreamUrlValidationResult.Invalid("URL cannot contain spaces. Check the pasted link.")
         }
 
         val uri = runCatching { URI(trimmed) }.getOrNull()
-            ?: return StreamUrlValidationResult.Invalid("Malformed URL. Enter a valid https:// or rtsp:// direct stream link.")
+            ?: return StreamUrlValidationResult.Invalid("Malformed URL. Enter a valid https:// or rtsp:// video link.")
 
         val scheme = uri.scheme?.lowercase(Locale.US)
             ?: return StreamUrlValidationResult.Invalid("Missing protocol scheme. Start with https:// or rtsp://.")
@@ -63,10 +66,10 @@ class ValidateStreamUrlUseCase {
                 )
             }
             "ftp", "ftps" -> return StreamUrlValidationResult.Invalid(
-                "FTP links are not supported. Use a direct HTTPS, HLS (.m3u8), DASH (.mpd), or RTSP stream URL.",
+                "FTP links are not supported. Use a direct HTTPS, HLS (.m3u8), DASH (.mpd), RTSP, or public video page link.",
             )
             else -> return StreamUrlValidationResult.Invalid(
-                "Unsupported scheme '$scheme://'. Only direct https:// and rtsp:// streams are supported.",
+                "Unsupported scheme '$scheme://'. Only https:// and rtsp:// video links are supported.",
             )
         }
 
@@ -81,25 +84,60 @@ class ValidateStreamUrlUseCase {
             return StreamUrlValidationResult.Invalid("URL is missing a valid server host name.")
         }
 
-        if (KNOWN_WEB_PAGE_HOSTS.any { host == it || host.endsWith(".$it") } && !hasDirectMediaExtension(uri.path)) {
+        if (DRM_SUBSCRIPTION_HOSTS.any { host == it || host.endsWith(".$it") } && !hasDirectMediaExtension(uri.path)) {
             return StreamUrlValidationResult.Invalid(
-                "This looks like a website page rather than a direct media stream. VidGlass plays direct video/HLS/DASH/RTSP links and does not scrape web pages or bypass DRM.",
+                "This subscription platform uses DRM-encrypted playback that third-party video players cannot legally play or bypass.",
             )
         }
 
         val path = uri.rawPath.orEmpty()
         val lowerPath = path.lowercase(Locale.US)
-        val protocol = when {
-            scheme == "rtsp" -> StreamProtocol.Rtsp
-            lowerPath.endsWith(".m3u8") || lowerPath.contains(".m3u8") -> StreamProtocol.Hls
-            lowerPath.endsWith(".mpd") || lowerPath.contains(".mpd") -> StreamProtocol.Dash
-            else -> StreamProtocol.Progressive
+        val isDirectExtension = hasDirectMediaExtension(path)
+        val knownWebPlatform = detectWebVideoPlatform(host)
+
+        val protocol: StreamProtocol
+        val requiresResolution: Boolean
+        val detectedBadge: String
+
+        when {
+            scheme == "rtsp" -> {
+                protocol = StreamProtocol.Rtsp
+                requiresResolution = false
+                detectedBadge = StreamProtocol.Rtsp.badge
+            }
+            lowerPath.endsWith(".m3u8") || lowerPath.contains(".m3u8") -> {
+                protocol = StreamProtocol.Hls
+                requiresResolution = false
+                detectedBadge = StreamProtocol.Hls.badge
+            }
+            lowerPath.endsWith(".mpd") || lowerPath.contains(".mpd") -> {
+                protocol = StreamProtocol.Dash
+                requiresResolution = false
+                detectedBadge = StreamProtocol.Dash.badge
+            }
+            isDirectExtension -> {
+                protocol = StreamProtocol.Progressive
+                requiresResolution = false
+                detectedBadge = StreamProtocol.Progressive.badge
+            }
+            knownWebPlatform != null -> {
+                protocol = StreamProtocol.WebPage
+                requiresResolution = true
+                detectedBadge = knownWebPlatform
+            }
+            else -> {
+                // Extension-less HTTPS link: could be either a direct CDN stream or an HTML5 video page.
+                // Let PublicStreamResolver inspect Content-Type / public page metadata off the main thread.
+                protocol = StreamProtocol.WebPage
+                requiresResolution = true
+                detectedBadge = "AUTO"
+            }
         }
 
         val containsSecrets = hasSensitiveQueryParams(uri.rawQuery)
         val safePersistUrl = sanitizeForPersistence(trimmed)
         val sanitizedDisplay = buildSafeDisplayUrl(scheme, host, uri.port, uri.path.orEmpty(), !uri.rawQuery.isNullOrBlank())
-        val suggestedTitle = extractTitle(host, uri.path.orEmpty(), protocol)
+        val suggestedTitle = extractTitle(host, uri.path.orEmpty(), protocol, knownWebPlatform)
 
         return StreamUrlValidationResult.Valid(
             normalizedUrl = trimmed,
@@ -108,6 +146,8 @@ class ValidateStreamUrlUseCase {
             suggestedTitle = suggestedTitle,
             protocol = protocol,
             containsRedactedSecrets = containsSecrets,
+            requiresResolution = requiresResolution,
+            detectedSourceBadge = detectedBadge,
         )
     }
 
@@ -116,8 +156,29 @@ class ValidateStreamUrlUseCase {
         return DIRECT_EXTENSIONS.any { lower.endsWith(it) }
     }
 
-    private fun extractTitle(host: String, path: String, protocol: StreamProtocol): String {
-        val segment = path.substringAfterLast('/').trim()
+    private fun detectWebVideoPlatform(host: String): String? = when {
+        host == "dailymotion.com" || host.endsWith(".dailymotion.com") || host == "dai.ly" -> "DAILYMOTION"
+        host == "vimeo.com" || host.endsWith(".vimeo.com") -> "VIMEO"
+        host == "archive.org" || host.endsWith(".archive.org") -> "ARCHIVE.ORG"
+        host == "streamable.com" || host.endsWith(".streamable.com") -> "STREAMABLE"
+        host == "youtube.com" || host.endsWith(".youtube.com") || host == "youtu.be" -> "YOUTUBE"
+        else -> null
+    }
+
+    private fun extractTitle(
+        host: String,
+        path: String,
+        protocol: StreamProtocol,
+        platformBadge: String?,
+    ): String {
+        val segment = path.trimEnd('/').substringAfterLast('/').trim()
+        if (platformBadge != null) {
+            return if (segment.isNotBlank() && segment.length <= 36) {
+                "$platformBadge • $segment"
+            } else {
+                "$platformBadge Video"
+            }
+        }
         if (segment.isNotBlank() && segment.length <= 48) {
             return segment
         }
@@ -125,18 +186,16 @@ class ValidateStreamUrlUseCase {
     }
 
     companion object {
-        private val DIRECT_EXTENSIONS = listOf(".mp4", ".mkv", ".webm", ".m3u8", ".mpd", ".mov", ".ts")
-        private val KNOWN_WEB_PAGE_HOSTS = listOf(
-            "youtube.com",
-            "youtu.be",
+        private val DIRECT_EXTENSIONS = listOf(".mp4", ".mkv", ".webm", ".m3u8", ".mpd", ".mov", ".ts", ".m4v", ".3gp")
+        private val DRM_SUBSCRIPTION_HOSTS = listOf(
             "netflix.com",
             "primevideo.com",
             "disneyplus.com",
-            "vimeo.com",
-            "tiktok.com",
-            "instagram.com",
-            "twitch.tv",
-            "dailymotion.com",
+            "hulu.com",
+            "max.com",
+            "hbomax.com",
+            "peacocktv.com",
+            "paramountplus.com",
         )
         private val SENSITIVE_QUERY_KEYS = setOf(
             "token",
@@ -150,6 +209,7 @@ class ValidateStreamUrlUseCase {
             "api_key",
             "apikey",
             "secret",
+            "sec",
             "password",
             "passwd",
             "pwd",
@@ -158,65 +218,61 @@ class ValidateStreamUrlUseCase {
             "sessionid",
             "cookie",
             "credential",
-            "credentials",
-            "policy",
             "x-amz-signature",
             "x-amz-security-token",
-            "x-amz-credential",
             "x-goog-signature",
             "hdnts",
             "hdnea",
+            "policy",
         )
 
         fun hasSensitiveQueryParams(rawQuery: String?): Boolean {
             if (rawQuery.isNullOrBlank()) return false
             return rawQuery.split('&').any { pair ->
-                val key = pair.substringBefore('=').trim().lowercase(Locale.US)
+                val key = pair.substringBefore('=').lowercase(Locale.US)
                 key in SENSITIVE_QUERY_KEYS ||
                     key.contains("token") ||
                     key.contains("secret") ||
-                    key.contains("sig") ||
-                    key.contains("auth") ||
-                    key.contains("key") ||
-                    key.contains("pass")
+                    key.contains("signature") ||
+                    key.contains("auth")
             }
         }
 
         /**
-         * Strips embedded userInfo and any sensitive query parameters before saving to Room so
-         * signed tokens/secrets are never persisted in plaintext.
+         * Returns a URL safe for SQLite persistence and navigation routes: strips embedded userInfo
+         * and removes sensitive query parameters while preserving benign parameters (like video IDs).
          */
         fun sanitizeForPersistence(rawUrl: String): String {
             val uri = runCatching { URI(rawUrl.trim()) }.getOrNull() ?: return rawUrl.trim()
             val scheme = uri.scheme?.lowercase(Locale.US) ?: return rawUrl.trim()
             val host = uri.host?.lowercase(Locale.US) ?: return rawUrl.trim()
-            val portPart = if (uri.port > 0) ":${uri.port}" else ""
+            val portPart = if (uri.port != -1) ":${uri.port}" else ""
             val pathPart = uri.rawPath.orEmpty()
-
-            val safeQueryParams = uri.rawQuery
+            val safeQuery = uri.rawQuery
                 ?.split('&')
                 ?.filter { pair ->
-                    val key = pair.substringBefore('=').trim().lowercase(Locale.US)
-                    key.isNotEmpty() &&
-                        key !in SENSITIVE_QUERY_KEYS &&
+                    if (pair.isBlank()) return@filter false
+                    val key = pair.substringBefore('=').lowercase(Locale.US)
+                    key !in SENSITIVE_QUERY_KEYS &&
                         !key.contains("token") &&
                         !key.contains("secret") &&
-                        !key.contains("sig") &&
-                        !key.contains("auth") &&
-                        !key.contains("key") &&
-                        !key.contains("pass")
+                        !key.contains("signature") &&
+                        !key.contains("auth")
                 }
-                ?.takeIf { it.isNotEmpty() }
                 ?.joinToString("&")
+                ?.takeIf { it.isNotBlank() }
 
             return buildString {
                 append(scheme).append("://").append(host).append(portPart).append(pathPart)
-                if (!safeQueryParams.isNullOrBlank()) {
-                    append('?').append(safeQueryParams)
+                if (safeQuery != null) {
+                    append('?').append(safeQuery)
                 }
             }
         }
 
+        /**
+         * Returns a compact, secret-free display URL (`scheme://host/path` + `?...` if query existed).
+         */
         fun sanitizeForDisplay(rawUrl: String): String {
             val uri = runCatching { URI(rawUrl.trim()) }.getOrNull() ?: return rawUrl.trim()
             val scheme = uri.scheme?.lowercase(Locale.US) ?: return rawUrl.trim()
@@ -231,10 +287,9 @@ class ValidateStreamUrlUseCase {
             path: String,
             hasQuery: Boolean,
         ): String {
-            val portSegment = if (port > 0) ":$port" else ""
-            val querySuffix = if (hasQuery) "?..." else ""
-            val cleanPath = if (path.isBlank()) "" else path
-            return "$scheme://$host$portSegment$cleanPath$querySuffix"
+            val portPart = if (port != -1) ":$port" else ""
+            val base = "$scheme://$host$portPart$path"
+            return if (hasQuery) "$base?..." else base
         }
     }
 }

@@ -28,7 +28,9 @@ import com.vidglass.app.playback.Media3PlaybackController
 import com.vidglass.app.playback.audio.AudioDspEngine
 import com.vidglass.app.playback.scrub.ScrubPreviewCache
 import com.vidglass.app.playback.scrub.ScrubPreviewEngine
+import com.vidglass.app.playback.stream.PublicStreamResolver
 import java.io.File
+import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 
@@ -66,6 +68,13 @@ class AppContainer(context: Context) {
     }
 
     val validateStreamUrlUseCase: ValidateStreamUrlUseCase = ValidateStreamUrlUseCase()
+
+    /** Transient in-memory HTTP headers (User-Agent, Referer, Cookie) for active resolved streams. */
+    val activeStreamHeaders: AtomicReference<Map<String, String>> = AtomicReference(emptyMap())
+
+    val publicStreamResolver: PublicStreamResolver by lazy {
+        PublicStreamResolver(dispatchers)
+    }
 
     private val mediaStoreScanner: MediaStoreScanner by lazy {
         MediaStoreScanner(appContext)
@@ -164,6 +173,7 @@ class AppContainer(context: Context) {
             privateVaultRepository = privateVaultRepository,
             audioDspEngine = audioDspEngine,
             settingsDataStore = settingsDataStore,
+            activeStreamHeaders = activeStreamHeaders,
             applicationScope = applicationScope,
             dispatchers = dispatchers,
         )

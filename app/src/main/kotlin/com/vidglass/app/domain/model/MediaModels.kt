@@ -204,6 +204,7 @@ enum class StreamProtocol(val badge: String) {
     Dash("DASH"),
     Rtsp("RTSP"),
     Progressive("DIRECT"),
+    WebPage("WEB"),
 }
 
 @Immutable
@@ -215,7 +216,14 @@ data class StreamEntry(
     val protocol: StreamProtocol,
     val lastPlayedEpochMs: Long,
     val isFavourite: Boolean = false,
-)
+    /** Transient resolved CDN stream URL (strictly in memory; never persisted or logged). */
+    val resolvedPlaybackUrl: String? = null,
+    /** Transient HTTP request headers (User-Agent, Referer, Cookie) strictly in memory. */
+    val playbackHeaders: Map<String, String> = emptyMap(),
+) {
+    val effectivePlaybackUrl: String
+        get() = resolvedPlaybackUrl?.takeIf { it.isNotBlank() } ?: rawUrl
+}
 
 @Immutable
 data class ActivePlaybackState(

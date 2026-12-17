@@ -7,7 +7,7 @@ Command executed:
 .\gradlew.bat testDebugUnitTest --console=plain
 ```
 
-**Result:** **60 / 60 passed** (`0` failures, `0` errors, `0` skipped).
+**Result:** **66 / 66 passed** (`0` failures, `0` errors, `0` skipped).
 
 | Test Suite | Tests | Coverage |
 |---|---:|---|
@@ -20,7 +20,8 @@ Command executed:
 | `VaultSecurityPolicyTest` | 4 | PBKDF2 PIN hashing, lockout backoff, auto-lock lifecycle policy |
 | `ScrubQuantizerTest` | 4 | Adaptive bucket intervals (500ms–5s), clamp bounds, cache-key generation |
 | `VidGlassAudioProcessorTest` | 8 | 0–400% gain math, `tanh` soft-knee clipping ceiling, 20ms ramp, 5-band RBJ EQ, Super Bass & Speech Booster frequency response |
-| `ValidateStreamUrlUseCaseTest` | 7 | HTTPS/HLS/DASH/RTSP detection, cleartext HTTP rejection + HTTPS suggestion, credential & webpage rejection, secret query stripping, prefix fuzzing |
+| `ValidateStreamUrlUseCaseTest` | 10 | Direct HTTPS/HLS/DASH/RTSP & public web video detection (Dailymotion, Archive.org, YouTube, generic pages), DRM site & cleartext HTTP rejection, credential blocking, secret query stripping |
+| `PublicStreamResolverTest` | 3 | Dailymotion metadata & best-bandwidth HLS variant selection, Internet Archive / Vimeo / Streamable / PeerTube / HTML5 `<video>` / OpenGraph / JSON-LD extraction, YouTube `LOGIN_REQUIRED` & cipher honesty |
 | `PlaybackErrorMapperTest` | 2 | HTTP 401/403/404/410/5xx, DNS, timeout, TLS mapping with zero URL leakage |
 | `PlaybackPolicyAndErrorTest` | 6 | Resume threshold policy, seek bounds, 90°/270° rotation dimension normalization, portrait vs. landscape fullscreen orientation policy, playback error formatting |
 | `ExternalSubtitleParserTest` | 3 | `.srt` & `.vtt` cue parsing, overlapping/malformed block resilience, delay offset |
@@ -40,9 +41,9 @@ Commands executed:
 | Kotlin Debug & Release Compile | **PASS** | 0 errors, 0 compiler warnings |
 | Android Lint (`lintDebug`) | **PASS** | **0 errors**, 22 informational warnings (newer dependency version notices & KTX `.toUri()` hints) |
 | Release Vital Lint (`lintVitalRelease`) | **PASS** | 0 fatal/vital issues |
-| R8 Minification & Resource Shrinking (`minifyReleaseWithR8`) | **PASS** | `app-release-unsigned.apk` = **3.64 MB** (`3,818,304 bytes`) |
-| Debug Build (`assembleDebug`) | **PASS** | `app-debug.apk` = **26.58 MB** (`27,870,529 bytes`) |
-| Manifest & `aapt2 dump badging` Audit | **PASS** | `com.vidglass.app` v1.0.0 (`versionCode=1`), `targetSdk=36`, zero `MANAGE_EXTERNAL_STORAGE`, zero `READ_MEDIA_IMAGES`, `VidGlassPlaybackService` `exported="false"` |
+| R8 Minification & Resource Shrinking (`minifyReleaseWithR8`) | **PASS** | `app-release-unsigned.apk` = **3.64 MB** (`3,812,101 bytes`) |
+| Debug Build (`assembleDebug`) | **PASS** | `app-debug.apk` = **26.43 MB** (`27,714,960 bytes`) |
+| Manifest & `aapt2 dump badging` Audit | **PASS** | `com.vidglass.app` v1.1.0 (`versionCode=3`), `targetSdk=36`, zero `MANAGE_EXTERNAL_STORAGE`, zero `READ_MEDIA_IMAGES`, `VidGlassPlaybackService` `exported="false"` |
 | Production Fake-Data Check | **PASS** | Zero preview/sample/stub repositories in `app/src/main` |
 
 ---
@@ -60,7 +61,7 @@ All live runtime checks below were executed on the `Pixel_9_API_36` AVD with rea
 | **Private Vault** | Setup PIN -> import encrypted `.vgv` -> unlock -> live playback -> background auto-lock | **PASS** | Plays directly from AES-256-GCM chunks; 0 plaintext temp files on disk |
 | **Scrub Frame Preview** | Drag timeline across paused & playing MP4 | **PASS** | Floating popup renders decoded video frame + `±delta` over untouched paused surface; commits accurate seek on release |
 | **0–400% Amplifier & EQ** | Dial `0% -> 100% -> 400%`, Custom EQ, Loudness Enhancer, cold restart | **PASS** | `LoudnessEnhancer attached to session=193 enabled=true gainMb=350`; persists `400% • Custom EQ` across cold restart; synced with Player |
-| **Direct Network Streams** | Cleartext HTTP blocked; DNS error + Retry; HTTPS MP4 (`BigBuckBunny_320x180.mp4`); Apple HLS (`master.m3u8` BipBop) | **PASS** | Both MP4 & HLS stream smoothly with tracks detected; Room v4 persists sanitized history; **0 secret query leaks** in `logcat` or `vidglass.db` |
+| **Direct & Public Web Streams** | Cleartext HTTP blocked; DNS error + Retry; HTTPS MP4; Apple HLS (`master.m3u8`); **Dailymotion (`dailymotion.com/video/xby9nze`)** including vertical fullscreen; **Internet Archive (`archive.org/details/BigBuckBunny_124`)** | **PASS** | Both Dailymotion (720p vertical HLS) & Archive.org (Big Buck Bunny MP4) resolved off-main-thread and played live decoded frames smoothly; Room v4 persists canonical URLs only; **0 secret token/cookie leaks** in `logcat` or `vidglass.db` |
 | **Playback Tools, Subtitles & PiP** | 1.50x speed, 16:9 crop, embedded HLS subtitles (Large Yellow), PiP (`mode=pinned`), Controls Lock, PiP restore | **PASS** | Subtitles render in Player and inside floating Android PiP window; seamless restore at `02:26 / 10:00` |
 | **Settings & Gestures** | Clear Cache (`42 KB -> 0 B`), vertical right drag volume HUD (`333% • +10.4 dB`), SAF management | **PASS** | Cache cleared without touching `/sdcard/Movies/*.mp4`; Settings persisted across cold launch |
 | **StrictMode & Memory** | Full stress loop with debug `StrictMode` enabled (`ThreadPolicy` + `VmPolicy`) | **PASS** | **0 `StrictMode` violations**; Warm resume `292 ms`; `TOTAL PSS: 142.4 MB`, `Java Heap: 21.2 MB`, `Activities: 1`, `ViewRootImpl: 1` |

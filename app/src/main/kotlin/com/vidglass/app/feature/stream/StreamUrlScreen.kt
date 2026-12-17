@@ -73,6 +73,9 @@ import com.vidglass.app.domain.usecase.ValidateStreamUrlUseCase
 fun StreamUrlScreen(
     recentStreams: List<StreamEntry>,
     validateStreamUrl: ValidateStreamUrlUseCase,
+    isResolvingStream: Boolean,
+    streamResolutionError: String?,
+    onClearResolutionError: () -> Unit,
     onPlayValidStream: (StreamUrlValidationResult.Valid, Boolean) -> Unit,
     onPlayRecentStream: (StreamEntry) -> Unit,
     onToggleRecentFavourite: (String) -> Unit,
@@ -104,7 +107,11 @@ fun StreamUrlScreen(
         return text?.takeIf { it.isNotEmpty() }
     }
 
+    val activeError = errorMessage ?: streamResolutionError
+
     fun submitUrl(candidate: String) {
+        if (isResolvingStream) return
+        onClearResolutionError()
         when (val result = validateStreamUrl(candidate)) {
             is StreamUrlValidationResult.Valid -> {
                 errorMessage = null
@@ -146,13 +153,13 @@ fun StreamUrlScreen(
                         strongSurface = true,
                     ) {
                         Text(
-                            text = "Stream Any Direct Video Link",
+                            text = "Stream Any Video or Web Link",
                             style = MaterialTheme.typography.titleMedium,
                             color = colors.textPrimary,
                         )
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
-                            text = "Paste a direct HTTPS video, HLS (.m3u8), DASH (.mpd), or RTSP link to play in the shared VidGlass player.",
+                            text = "Paste a direct HTTPS/HLS/DASH/RTSP stream or a public video page (Dailymotion, Archive.org, Vimeo, Streamable, PeerTube, HTML5 video pages).",
                             style = MaterialTheme.typography.bodySmall,
                             color = colors.textSecondary,
                         )
@@ -166,7 +173,7 @@ fun StreamUrlScreen(
                                 .background(Color.Black.copy(alpha = 0.40f))
                                 .border(
                                     width = 1.dp,
-                                    color = if (errorMessage != null) colors.boostDanger else colors.borderSubtle,
+                                    color = if (activeError != null) colors.boostDanger else colors.borderSubtle,
                                     shape = RoundedCornerShape(14.dp),
                                 )
                                 .padding(12.dp),
@@ -188,9 +195,10 @@ fun StreamUrlScreen(
                                     value = urlInput,
                                     onValueChange = {
                                         urlInput = it
-                                        if (errorMessage != null) {
+                                        if (errorMessage != null || streamResolutionError != null) {
                                             errorMessage = null
                                             httpsSuggestion = null
+                                            onClearResolutionError()
                                         }
                                     },
                                     textStyle = MaterialTheme.typography.bodyMedium.copy(color = colors.textPrimary),
@@ -205,7 +213,7 @@ fun StreamUrlScreen(
                             ) {
                                 if (liveValid != null) {
                                     GlassBadge(
-                                        text = "Detected: ${liveValid.protocol.badge}",
+                                        text = "Detected: ${liveValid.detectedSourceBadge}",
                                         highlighted = true,
                                     )
                                 } else {
@@ -222,6 +230,7 @@ fun StreamUrlScreen(
                                                     urlInput = ""
                                                     errorMessage = null
                                                     httpsSuggestion = null
+                                                    onClearResolutionError()
                                                 }
                                                 .padding(horizontal = 8.dp, vertical = 6.dp),
                                         ) {
@@ -275,7 +284,7 @@ fun StreamUrlScreen(
                             }
                         }
 
-                        if (liveValid?.containsRedactedSecrets == true && errorMessage == null) {
+                        if (liveValid?.containsRedactedSecrets == true && activeError == null) {
                             Spacer(modifier = Modifier.height(8.dp))
                             Text(
                                 text = "Sensitive URL query tokens will be used for playback only and stripped from Recent Streams history.",
@@ -284,17 +293,22 @@ fun StreamUrlScreen(
                             )
                         }
 
-                        if (errorMessage != null) {
+                        if (activeError != null) {
                             Spacer(modifier = Modifier.height(10.dp))
                             GlassErrorState(
-                                title = if (httpsSuggestion != null) "Cleartext HTTP Blocked" else "Invalid Stream Link",
-                                message = errorMessage.orEmpty(),
+                                title = when {
+                                    httpsSuggestion != null -> "Cleartext HTTP Blocked"
+                                    streamResolutionError != null -> "Unable to Resolve Video"
+                                    else -> "Invalid Stream Link"
+                                },
+                                message = activeError,
                                 retryLabel = if (httpsSuggestion != null) "Switch to HTTPS" else null,
                                 onRetry = httpsSuggestion?.let { suggested ->
                                     {
                                         urlInput = suggested
                                         errorMessage = null
                                         httpsSuggestion = null
+                                        onClearResolutionError()
                                     }
                                 },
                             )
@@ -320,8 +334,9 @@ fun StreamUrlScreen(
                         Spacer(modifier = Modifier.height(12.dp))
 
                         VidGlassAmberButton(
-                            text = "Paste & Play Video",
+                            text = if (isResolvingStream) "Resolving Video Stream..." else "Paste & Play Video",
                             leadingIcon = Icons.Rounded.PlayArrow,
+                            enabled = !isResolvingStream,
                             onClick = {
                                 val target = urlInput.trim().ifEmpty { pasteFromClipboard().orEmpty() }
                                 if (urlInput.isBlank() && target.isNotEmpty()) {
@@ -334,12 +349,12 @@ fun StreamUrlScreen(
 
                         Spacer(modifier = Modifier.height(14.dp))
 
-                        // Only protocols genuinely supported by included Media3 modules
+                        // Supported direct protocols + public web video resolvers
                         FlowRow(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            listOf("HTTPS", "HLS (.m3u8)", "DASH (.mpd)", "MP4 / MKV", "RTSP").forEach { proto ->
+                            listOf("HTTPS", "HLS (.m3u8)", "DASH (.mpd)", "RTSP", "Dailymotion", "Web Video").forEach { proto ->
                                 GlassBadge(text = proto)
                             }
                         }
@@ -356,7 +371,7 @@ fun StreamUrlScreen(
                                 modifier = Modifier.size(15.dp),
                             )
                             Text(
-                                text = "Direct media links only. Website scraping and DRM bypass are not supported.",
+                                text = "Resolves public, DRM-free video streams. DRM, paywalls, and anti-bot gates are not bypassed.",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = colors.textTertiary,
                             )

@@ -58,17 +58,29 @@ class ValidateStreamUrlUseCaseTest {
     }
 
     @Test
-    fun ftpAndWebPageUrls_areRejectedHonestly() {
+    fun ftpAndDrmSubscriptionPlatforms_areRejectedHonestly_whilePublicVideoPagesValidateForResolution() {
         val ftp = validator("ftp://files.example.com/movie.mp4")
         assertTrue(ftp is StreamUrlValidationResult.Invalid)
         assertTrue((ftp as StreamUrlValidationResult.Invalid).reason.contains("FTP"))
 
-        val youtube = validator("https://www.youtube.com/watch?v=dQw4w9WgXcQ")
-        assertTrue(youtube is StreamUrlValidationResult.Invalid)
-        assertTrue((youtube as StreamUrlValidationResult.Invalid).reason.contains("website page"))
+        val netflix = validator("https://www.netflix.com/watch/81234567")
+        assertTrue(netflix is StreamUrlValidationResult.Invalid)
+        assertTrue((netflix as StreamUrlValidationResult.Invalid).reason.contains("DRM", ignoreCase = true))
 
-        val twitch = validator("https://twitch.tv/somechannel")
-        assertTrue(twitch is StreamUrlValidationResult.Invalid)
+        val dm = validator("https://www.dailymotion.com/video/xby9nze")
+        assertTrue(dm is StreamUrlValidationResult.Valid)
+        val dmValid = dm as StreamUrlValidationResult.Valid
+        assertTrue(dmValid.requiresResolution)
+        assertEquals(StreamProtocol.WebPage, dmValid.protocol)
+        assertEquals("DAILYMOTION", dmValid.detectedSourceBadge)
+
+        val archive = validator("https://archive.org/details/BigBuckBunny_124") as StreamUrlValidationResult.Valid
+        assertTrue(archive.requiresResolution)
+        assertEquals("ARCHIVE.ORG", archive.detectedSourceBadge)
+
+        val yt = validator("https://www.youtube.com/watch?v=aqz-KE-bpKQ") as StreamUrlValidationResult.Valid
+        assertTrue(yt.requiresResolution)
+        assertEquals("YOUTUBE", yt.detectedSourceBadge)
     }
 
     @Test

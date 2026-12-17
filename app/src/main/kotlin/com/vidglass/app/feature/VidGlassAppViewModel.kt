@@ -36,6 +36,7 @@ import com.vidglass.app.domain.model.VideoSortOption
 import com.vidglass.app.domain.usecase.StreamUrlValidationResult
 import com.vidglass.app.domain.usecase.ValidateStreamUrlUseCase
 import com.vidglass.app.playback.scrub.ScrubPreviewUiState
+import com.vidglass.app.playback.stream.StreamResolutionResult
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -73,6 +74,7 @@ class VidGlassAppViewModel(
     private val scrubPreviewEngine = container.scrubPreviewEngine
     private val scrubPreviewCache = container.scrubPreviewCache
     private val streamRepo = container.streamHistoryRepository
+    private val streamResolver = container.publicStreamResolver
     private val playback = container.playbackSessionGateway
     private val settings = container.settingsGateway
 
@@ -96,6 +98,12 @@ class VidGlassAppViewModel(
 
     private val _inaccessibleVideoTitle = MutableStateFlow<String?>(null)
     val inaccessibleVideoTitle: StateFlow<String?> = _inaccessibleVideoTitle.asStateFlow()
+
+    private val _isResolvingStream = MutableStateFlow(false)
+    val isResolvingStream: StateFlow<Boolean> = _isResolvingStream.asStateFlow()
+
+    private val _streamResolutionError = MutableStateFlow<String?>(null)
+    val streamResolutionError: StateFlow<String?> = _streamResolutionError.asStateFlow()
 
     val pagedVideos: Flow<PagingData<VideoItem>> = _filterState
         .flatMapLatest { filter ->
@@ -572,30 +580,129 @@ class VidGlassAppViewModel(
         viewModelScope.launch { vaultRepo.disableAndWipeVault() }
     }
 
-    // Stream & Playback controls
+    fun clearStreamResolutionError() {
+        _streamResolutionError.value = null
+    }
+
+    // Stream & Playback controls (supports direct streams + VLC-style public web video resolution)
     fun openValidStream(
         valid: StreamUrlValidationResult.Valid,
         saveToHistory: Boolean = true,
-    ): StreamEntry {
+        onReadyToPlay: (StreamEntry) -> Unit,
+    ) {
+        if (_isResolvingStream.value) return
+        _streamResolutionError.value = null
+
         val now = System.currentTimeMillis()
-        val liveEntry = StreamEntry(
-            id = UUID.randomUUID().toString(),
-            title = valid.suggestedTitle,
-            rawUrl = valid.normalizedUrl,
-            displayUrl = valid.displayUrl,
-            protocol = valid.protocol,
-            lastPlayedEpochMs = now,
-        )
-        if (saveToHistory) {
-            streamRepo.recordStream(liveEntry.copy(rawUrl = valid.safePersistUrl))
+        if (!valid.requiresResolution) {
+            val liveEntry = StreamEntry(
+                id = UUID.randomUUID().toString(),
+                title = valid.suggestedTitle,
+                rawUrl = valid.normalizedUrl,
+                displayUrl = valid.displayUrl,
+                protocol = valid.protocol,
+                lastPlayedEpochMs = now,
+            )
+            if (saveToHistory) {
+                streamRepo.recordStream(liveEntry.copy(rawUrl = valid.safePersistUrl))
+            }
+            playback.openStream(liveEntry)
+            onReadyToPlay(liveEntry)
+            return
         }
-        playback.openStream(liveEntry)
-        return liveEntry
+
+        viewModelScope.launch {
+            _isResolvingStream.value = true
+            try {
+                when (val resolved = streamResolver.resolve(valid.normalizedUrl)) {
+                    is StreamResolutionResult.Success -> {
+                        val finalTitle = resolved.resolvedTitle?.takeIf { it.isNotBlank() } ?: valid.suggestedTitle
+                        val liveEntry = StreamEntry(
+                            id = UUID.randomUUID().toString(),
+                            title = finalTitle,
+                            rawUrl = valid.safePersistUrl,
+                            displayUrl = valid.displayUrl,
+                            protocol = resolved.resolvedProtocol,
+                            lastPlayedEpochMs = System.currentTimeMillis(),
+                            resolvedPlaybackUrl = resolved.playbackUrl,
+                            playbackHeaders = resolved.playbackHeaders,
+                        )
+                        if (saveToHistory) {
+                            // Persist ONLY the canonical page URL & WebPage marker (never ephemeral CDN tokens)
+                            streamRepo.recordStream(
+                                liveEntry.copy(
+                                    rawUrl = valid.safePersistUrl,
+                                    protocol = com.vidglass.app.domain.model.StreamProtocol.WebPage,
+                                    resolvedPlaybackUrl = null,
+                                    playbackHeaders = emptyMap(),
+                                ),
+                            )
+                        }
+                        playback.openStream(liveEntry)
+                        onReadyToPlay(liveEntry)
+                    }
+                    is StreamResolutionResult.Failure -> {
+                        _streamResolutionError.value = resolved.userMessage
+                    }
+                }
+            } finally {
+                _isResolvingStream.value = false
+            }
+        }
     }
 
-    fun openRecentStream(entry: StreamEntry) {
-        streamRepo.recordStream(entry.copy(lastPlayedEpochMs = System.currentTimeMillis()))
-        playback.openStream(entry)
+    fun openRecentStream(
+        entry: StreamEntry,
+        onReadyToPlay: (StreamEntry) -> Unit,
+    ) {
+        if (_isResolvingStream.value) return
+        _streamResolutionError.value = null
+
+        val revalidated = validateStreamUrlUseCase(entry.rawUrl)
+        val needsResolve = entry.protocol == com.vidglass.app.domain.model.StreamProtocol.WebPage ||
+            (revalidated as? StreamUrlValidationResult.Valid)?.requiresResolution == true
+
+        if (!needsResolve) {
+            val updated = entry.copy(lastPlayedEpochMs = System.currentTimeMillis())
+            streamRepo.recordStream(updated)
+            playback.openStream(updated)
+            onReadyToPlay(updated)
+            return
+        }
+
+        viewModelScope.launch {
+            _isResolvingStream.value = true
+            try {
+                when (val resolved = streamResolver.resolve(entry.rawUrl)) {
+                    is StreamResolutionResult.Success -> {
+                        val resolvedTitle = resolved.resolvedTitle?.takeIf { it.isNotBlank() } ?: entry.title
+                        val liveEntry = entry.copy(
+                            title = resolvedTitle,
+                            protocol = resolved.resolvedProtocol,
+                            lastPlayedEpochMs = System.currentTimeMillis(),
+                            resolvedPlaybackUrl = resolved.playbackUrl,
+                            playbackHeaders = resolved.playbackHeaders,
+                        )
+                        streamRepo.recordStream(
+                            entry.copy(
+                                title = resolvedTitle,
+                                protocol = com.vidglass.app.domain.model.StreamProtocol.WebPage,
+                                lastPlayedEpochMs = liveEntry.lastPlayedEpochMs,
+                                resolvedPlaybackUrl = null,
+                                playbackHeaders = emptyMap(),
+                            ),
+                        )
+                        playback.openStream(liveEntry)
+                        onReadyToPlay(liveEntry)
+                    }
+                    is StreamResolutionResult.Failure -> {
+                        _streamResolutionError.value = resolved.userMessage
+                    }
+                }
+            } finally {
+                _isResolvingStream.value = false
+            }
+        }
     }
 
     fun toggleStreamFavourite(id: String) = streamRepo.toggleFavourite(id)

@@ -13,7 +13,7 @@
   <img src="https://img.shields.io/badge/Kotlin-2.3.21-7F52FF?style=for-the-badge&logo=kotlin&logoColor=white" alt="Kotlin 2.3.21" />
   <img src="https://img.shields.io/badge/Jetpack%20Compose-Material%203-4285F4?style=for-the-badge&logo=jetpackcompose&logoColor=white" alt="Jetpack Compose" />
   <img src="https://img.shields.io/badge/Media3%20%2F%20ExoPlayer-1.11.1-F97316?style=for-the-badge" alt="Media3 1.11.1" />
-  <img src="https://img.shields.io/badge/Unit%20Tests-60%2F60%20Passing-22C55E?style=for-the-badge" alt="60/60 Unit Tests Passing" />
+  <img src="https://img.shields.io/badge/Unit%20Tests-66%2F66%20Passing-22C55E?style=for-the-badge&logo=junit5&logoColor=white" alt="66/66 Unit Tests Passing" />
   <img src="https://img.shields.io/badge/Android%20Lint-0%20Errors-22C55E?style=for-the-badge" alt="0 Lint Errors" />
 </p>
 
@@ -31,7 +31,7 @@
 
 ---
 
-**VidGlass** pairs an obsidian-charcoal and warm-amber glassmorphic interface across eight dedicated screens with a single lifecycle-managed **AndroidX Media3** playback engine, Scoped Storage media indexing (strictly one automatic scan per cold launch), responsive video-frame scrub previews, a real **0–400% in-app audio amplifier + 5-band equalizer**, direct network streaming (**HTTPS / HLS / DASH / RTSP**), and an optional **AES-256-GCM Keystore-backed Private Vault**.
+**VidGlass** pairs an obsidian-charcoal and warm-amber glassmorphic interface across eight dedicated screens with a single lifecycle-managed **AndroidX Media3** playback engine, Scoped Storage media indexing (strictly one automatic scan per cold launch), responsive video-frame scrub previews, a real **0–400% in-app audio amplifier + 5-band equalizer**, network streaming for both direct streams (**HTTPS / HLS / DASH / RTSP**) and public web video links (**Dailymotion, Archive.org, Streamable, Vimeo, PeerTube, HTML5 video pages**), and an optional **AES-256-GCM Keystore-backed Private Vault**.
 
 <p align="center">
   <img src="docs/assets/feature-showcase-banner.jpg" alt="VidGlass Core Features: Live Scrub Previews, 400% Audio Boost, Network Streams, Private Vault" width="100%" />
@@ -41,12 +41,12 @@
 
 ## Download & Install on Physical Android Devices
 
-Grab the latest test build from [**GitHub Releases (v1.0.1)**](https://github.com/TASIN8787/VidGlass/releases/latest):
+Grab the latest test build from [**GitHub Releases (v1.1.0)**](https://github.com/TASIN8787/VidGlass/releases/latest):
 
 | APK Artifact | Size | Ready to Install? | Best For |
 |---|---:|---|---|
-| **`VidGlass-v1.0.1-debug-test.apk`** | `26.58 MB` | **Yes (debug-signed)** | **Immediate physical Android 8.0+ device testing** (installs cleanly over `v1.0.0`; enable *Install unknown apps* and tap to install, or `adb install -r`) |
-| **`VidGlass-v1.0.1-release-unsigned.apk`** | `3.64 MB` | Unsigned (R8-minified) | Developers signing a production release with their own keystore (`apksigner`) |
+| **`VidGlass-v1.1.0-debug-test.apk`** | `26.43 MB` | **Yes (debug-signed)** | **Immediate physical Android 8.0+ device testing** (installs cleanly over `v1.0.x`; enable *Install unknown apps* and tap to install, or `adb install -r`) |
+| **`VidGlass-v1.1.0-release-unsigned.apk`** | `3.64 MB` | Unsigned (R8-minified) | Developers signing a production release with their own keystore (`apksigner`) |
 
 ---
 
@@ -82,7 +82,7 @@ All screens below were captured directly from the live VidGlass build running on
 - **Single Media3 Engine (`MediaSessionService`):** One `ExoPlayer` instance survives recomposition, navigation, orientation changes, and Picture-in-Picture with `±10s` skips, playback resume, non-stretching aspect modes, hardware/software decoder telemetry, and viewport touch gestures.
 - **Responsive Scrub Preview Engine:** Hardware-downscaled `MediaMetadataRetriever.getScaledFrameAtTime` (`OPTION_CLOSEST_SYNC`, `<= 240px` `RGB_565`) with a 6 MB RAM + 32 MB disk LRU cache (disabled on Private Vault), `75 ms` decode pacing, OOM/error circuit breaker, and aspect-adaptive vertical/landscape preview cards.
 - **Real 0–400% App-Level Volume Amplifier & 5-Band EQ:** Custom Media3 `BaseAudioProcessor` (`VidGlassAudioProcessor`) applying smooth 20 ms gain ramps up to `4.0×` (`+12.04 dB`), `tanh` soft-knee clipping protection, 5-band RBJ biquad EQ (`60 Hz`–`14 kHz`), Super Bass, Speech Booster, and session-scoped Android `LoudnessEnhancer`.
-- **Direct Network Streaming:** Supports **HTTPS MP4/WebM/MKV**, **HLS (`.m3u8`)**, **DASH (`.mpd`)**, and **RTSP** with HTTPS-by-default security (`cleartextTrafficPermitted="false"`), 1-tap `Switch to HTTPS`, structured HTTP/DNS/TLS error handling, and Room-backed Recent Streams with automatic redaction of secret query parameters.
+- **Network & Public Web Video Streaming:** Plays both direct media links (**HTTPS MP4/WebM/MKV**, **HLS `.m3u8`**, **DASH `.mpd`**, **RTSP**) and public, DRM-free video pages (**Dailymotion, Internet Archive, Streamable, Vimeo public, PeerTube, and universal HTML5 `<video>` / OpenGraph `og:video` / JSON-LD / 1-hop `<iframe>` pages**) via an off-main-thread `PublicStreamResolver`. Enforces HTTPS-only resolution (`cleartextTrafficPermitted="false"`), keeps ephemeral CDN tokens & cookies in RAM only (persisting canonical URLs), and never bypasses DRM, paywalls, logins, or anti-bot gates.
 - **AES-256-GCM Private Vault:** Optional PIN + Biometric encrypted container (`filesDir/vault/<uuid>.vgv`) backed by Android Keystore. Decrypts 64 KiB chunks directly into ExoPlayer memory with **zero plaintext temp files**, **PiP disabled**, and automatic background locking.
 
 ---
@@ -109,7 +109,7 @@ Ensure `JAVA_HOME` points to JDK 17 (e.g., Android Studio's JBR) and `ANDROID_HO
 $env:JAVA_HOME = "$env:LOCALAPPDATA\Programs\Android\android-studio\jbr"
 $env:ANDROID_HOME = "$env:LOCALAPPDATA\Android\Sdk"
 
-# Run all 58 JVM unit tests across 14 suites
+# Run all 66 JVM unit tests across 15 suites
 .\gradlew.bat testDebugUnitTest --console=plain
 
 # Run Android Lint static analysis (0 errors)
@@ -154,4 +154,4 @@ No signing keystore or credentials are stored in this repository. To sign your o
 
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — Clean package architecture, playback/DSP/scrub/vault pipelines, Room v4 schema, and security invariants.
 - [docs/FEATURES.md](docs/FEATURES.md) — Complete feature inventory and honest Android platform limitations.
-- [docs/TESTING.md](docs/TESTING.md) — Automated unit tests (58/58), Android Lint results, live emulator QA verification, and physical-device test checklist.
+- [docs/TESTING.md](docs/TESTING.md) — Automated unit tests (66/66), Android Lint results, live emulator QA verification, and physical-device test checklist.

@@ -78,6 +78,8 @@ fun VidGlassNavHost(
     val scanState by vm.scanState.collectAsStateWithLifecycle()
     val permissionState by vm.permissionState.collectAsStateWithLifecycle()
     val recentStreams by vm.recentStreams.collectAsStateWithLifecycle()
+    val isResolvingStream by vm.isResolvingStream.collectAsStateWithLifecycle()
+    val streamResolutionError by vm.streamResolutionError.collectAsStateWithLifecycle()
     val activePlayer by vm.activePlayer.collectAsStateWithLifecycle()
     val playbackState by vm.playbackState.collectAsStateWithLifecycle()
     val scrubPreviewState by vm.scrubPreviewState.collectAsStateWithLifecycle()
@@ -418,14 +420,19 @@ fun VidGlassNavHost(
             StreamUrlScreen(
                 recentStreams = recentStreams,
                 validateStreamUrl = vm.validateStreamUrlUseCase,
+                isResolvingStream = isResolvingStream,
+                streamResolutionError = streamResolutionError,
+                onClearResolutionError = vm::clearStreamResolutionError,
                 onPlayValidStream = { valid, saveToHistory ->
-                    val entry = vm.openValidStream(valid, saveToHistory)
-                    // Pass sanitized displayUrl (never raw token/query secrets) in SavedStateHandle route
-                    navController.navigate(VidGlassRoute.Player(mediaUri = entry.displayUrl))
+                    vm.openValidStream(valid, saveToHistory) { entry ->
+                        // Pass sanitized displayUrl (never raw token/query secrets) in SavedStateHandle route
+                        navController.navigate(VidGlassRoute.Player(mediaUri = entry.displayUrl))
+                    }
                 },
                 onPlayRecentStream = { entry ->
-                    vm.openRecentStream(entry)
-                    navController.navigate(VidGlassRoute.Player(mediaUri = entry.displayUrl))
+                    vm.openRecentStream(entry) { resolvedEntry ->
+                        navController.navigate(VidGlassRoute.Player(mediaUri = resolvedEntry.displayUrl))
+                    }
                 },
                 onToggleRecentFavourite = vm::toggleStreamFavourite,
                 onRemoveRecentStream = vm::removeRecentStream,

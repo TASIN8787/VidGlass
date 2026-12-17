@@ -50,6 +50,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.io.File
+import java.util.concurrent.atomic.AtomicReference
 
 /**
  * Single application-scoped AndroidX Media3 [MediaController] gateway bound to
@@ -65,6 +66,7 @@ class Media3PlaybackController(
     private val privateVaultRepository: PrivateVaultRepository,
     private val audioDspEngine: AudioDspEngine,
     private val settingsDataStore: SettingsDataStore,
+    private val activeStreamHeaders: AtomicReference<Map<String, String>>,
     private val applicationScope: CoroutineScope,
     private val dispatchers: DispatcherProvider,
 ) : PlaybackSessionGateway {
@@ -453,6 +455,7 @@ class Media3PlaybackController(
 
         activeQueue = normalizedQueue
         activeVaultItem = null
+        activeStreamHeaders.set(emptyMap())
 
         _playbackState.update {
             it.copy(
@@ -522,6 +525,7 @@ class Media3PlaybackController(
         if (!privateVaultRepository.vaultState.value.isUnlocked) return
         persistCurrentPositionNow()
         resetPerVideoTransientTools()
+        activeStreamHeaders.set(emptyMap())
 
         val encryptedFileName = File(vaultItem.encryptedFilePath).name
         val vaultUri = VaultDataSource.buildUri(encryptedFileName)
@@ -587,6 +591,7 @@ class Media3PlaybackController(
         resetPerVideoTransientTools()
         activeQueue = emptyList()
         activeVaultItem = null
+        activeStreamHeaders.set(entry.playbackHeaders)
 
         _playbackState.update {
             it.copy(
@@ -609,19 +614,22 @@ class Media3PlaybackController(
         }
 
         ensureController { controller ->
+            val targetUrl = entry.effectivePlaybackUrl
             val builder = MediaItem.Builder()
                 .setMediaId(entry.id)
-                .setUri(Uri.parse(entry.rawUrl))
+                .setUri(Uri.parse(targetUrl))
                 .setMediaMetadata(
                     MediaMetadata.Builder()
                         .setTitle(entry.title)
                         .build(),
                 )
-            // Hint manifest MIME only when the path explicitly signals HLS/DASH; otherwise let Media3 probe real headers.
-            val lowerPath = Uri.parse(entry.rawUrl).path?.lowercase(java.util.Locale.US).orEmpty()
+            // Hint manifest MIME when protocol or path explicitly signals HLS/DASH.
+            val lowerPath = Uri.parse(targetUrl).path?.lowercase(java.util.Locale.US).orEmpty()
             when {
-                lowerPath.endsWith(".m3u8") -> builder.setMimeType(MimeTypes.APPLICATION_M3U8)
-                lowerPath.endsWith(".mpd") -> builder.setMimeType(MimeTypes.APPLICATION_MPD)
+                entry.protocol == com.vidglass.app.domain.model.StreamProtocol.Hls ||
+                    lowerPath.endsWith(".m3u8") -> builder.setMimeType(MimeTypes.APPLICATION_M3U8)
+                entry.protocol == com.vidglass.app.domain.model.StreamProtocol.Dash ||
+                    lowerPath.endsWith(".mpd") -> builder.setMimeType(MimeTypes.APPLICATION_MPD)
             }
             controller.setMediaItem(builder.build(), 0L)
             applyPlayerParameters(controller)

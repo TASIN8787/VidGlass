@@ -43,6 +43,7 @@ class VidGlassPlaybackService : MediaSessionService() {
         val routingDataSourceFactory = VidGlassRoutingDataSource.Factory(
             context = this,
             vaultDataSourceFactory = vaultFactory,
+            streamHeadersProvider = { appContainer.activeStreamHeaders.get() },
         )
 
         val audioDspEngine = appContainer.audioDspEngine
