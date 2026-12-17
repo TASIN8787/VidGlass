@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Monochrome Themed Icon: Rounded Square Tile with Cutout Play Glyph -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:fillType="evenOdd"
+        android:pathData="M43,33 L67,33 Q77,33 77,43 L77,67 Q77,77 67,77 L43,77 Q33,77 33,67 L33,43 Q33,33 43,33 Z M48.5,45.2 C48.5,44.1 49.7,43.4 50.6,44.0 L65.8,53.8 C66.7,54.4 66.7,55.6 65.8,56.2 L50.6,66.0 C49.7,66.6 48.5,65.9 48.5,64.8 Z" />
+</vector>

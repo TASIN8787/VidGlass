@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Subtle Rear Smoked-Glass Accent Disc (echoing Welcome Emblem) -->
+    <path
+        android:fillColor="#B81C1D24"
+        android:pathData="M37,43 A13,13 0 1,0 37,69 A13,13 0 1,0 37,43 Z"
+        android:strokeWidth="1.0"
+        android:strokeColor="#38FFFFFF" />
+
+    <!-- Soft Drop Shadow Under Frosted Amber Glass Tile -->
+    <path
+        android:fillColor="#55000000"
+        android:pathData="M44,36 L68,36 Q78,36 78,46 L78,70 Q78,80 68,80 L44,80 Q34,80 34,70 L34,46 Q34,36 44,36 Z" />
+
+    <!-- Frosted Warm Amber Glass Play Tile (Centered inside 66dp safe zone) -->
+    <path android:pathData="M43,33 L67,33 Q77,33 77,43 L77,67 Q77,77 67,77 L43,77 Q33,77 33,67 L33,43 Q33,33 43,33 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:endX="75"
+                android:endY="75"
+                android:startX="35"
+                android:startY="35"
+                android:type="linear">
+                <item
+                    android:color="#FFB347"
+                    android:offset="0.0" />
+                <item
+                    android:color="#F97316"
+                    android:offset="0.55" />
+                <item
+                    android:color="#C2410C"
+                    android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Fine Specular Glass Rim -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M43,33.7 L67,33.7 Q76.3,33.7 76.3,43 L76.3,67 Q76.3,76.3 67,76.3 L43,76.3 Q33.7,76.3 33.7,67 L33.7,43 Q33.7,33.7 43,33.7 Z"
+        android:strokeWidth="1.3"
+        android:strokeColor="#7AFFFFFF" />
+
+    <!-- Optical-Centered Crisp White Play Triangle -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M48.5,45.2 C48.5,44.1 49.7,43.4 50.6,44.0 L65.8,53.8 C66.7,54.4 66.7,55.6 65.8,56.2 L50.6,66.0 C49.7,66.6 48.5,65.9 48.5,64.8 Z" />
+</vector>
